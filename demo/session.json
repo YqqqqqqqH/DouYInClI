@@ -1,0 +1,427 @@
+[
+  {
+    "section": "handshake",
+    "prompt": "Claude Code 启动时的握手",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "initialize",
+      "params": {
+        "protocolVersion": "2025-06-18",
+        "clientInfo": {
+          "name": "claude-code",
+          "version": "2.x"
+        }
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {
+          "tools": {
+            "listChanged": false
+          }
+        },
+        "serverInfo": {
+          "name": "douyin-mine",
+          "version": "0.1.0"
+        }
+      }
+    },
+    "payload": null,
+    "isError": false,
+    "text": null
+  },
+  {
+    "section": "tools",
+    "prompt": "有哪些工具？",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "tools/list"
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "result": {
+        "tools": [
+          {
+            "name": "list_my_videos",
+            "description": "列出我自己的抖音作品，含点赞/评论/分享/收藏四项互动数据（没有播放和完播，接口不提供）。",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 200,
+                  "default": 20,
+                  "description": "最多返回多少条"
+                }
+              }
+            }
+          },
+          {
+            "name": "list_favorites",
+            "description": "列出我收藏的作品（标题、作者、链接、互动数据）。拿不到别人作品的文稿。",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 200,
+                  "default": 20,
+                  "description": "最多返回多少条"
+                }
+              }
+            }
+          },
+          {
+            "name": "get_my_transcript",
+            "description": "获取我自己某条作品的口播文稿（high_quality_text）。只能查自己的作品。",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "video_id": {
+                  "type": "string",
+                  "description": "作品 ID，来自 list_my_videos"
+                }
+              },
+              "required": [
+                "video_id"
+              ]
+            }
+          },
+          {
+            "name": "search_my_transcripts",
+            "description": "在我自己作品的文稿、标题、简介里做关键词搜索，回答「我哪期讲过 X」。首次调用会把文稿同步到本地缓存。",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string",
+                  "description": "关键词，空格分隔多个词"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "default": 20
+                }
+              },
+              "required": [
+                "query"
+              ]
+            }
+          },
+          {
+            "name": "refresh_my_library",
+            "description": "把我的作品列表和文稿重新拉取并写入本地缓存，供 search_my_transcripts 使用。",
+            "inputSchema": {
+              "type": "object",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 300,
+                  "default": 50,
+                  "description": "同步最近多少条作品"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "payload": null,
+    "isError": false,
+    "text": null
+  },
+  {
+    "section": "list",
+    "prompt": "我最近的作品数据怎么样？",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "method": "tools/call",
+      "params": {
+        "name": "list_my_videos",
+        "arguments": {
+          "limit": 5
+        }
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 3,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"count\": 5,\n  \"videos\": [\n    {\n      \"id\": \"7701000000000000001\",\n      \"title\": \"RAG 从入门到实战：我常用的三个库\",\n      \"desc\": \"RAG 从入门到实战：我常用的三个库 #AI编程 #RAG #Claude\",\n      \"created\": \"2026-11-18 19:06\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7701000000000000001/\",\n      \"digg\": 12400,\n      \"comment\": 536,\n      \"share\": 880,\n      \"collect\": 3200,\n      \"collect_over_digg\": \"26%\"\n    },\n    {\n      \"id\": \"7701000000000000002\",\n      \"title\": \"信息论·惊奇之学\",\n      \"desc\": \"信息论·惊奇之学 #知识科普 #信息论\",\n      \"created\": \"2026-10-28 23:06\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7701000000000000002/\",\n      \"digg\": 20100,\n      \"comment\": 712,\n      \"share\": 1500,\n      \"collect\": 5600,\n      \"collect_over_digg\": \"28%\"\n    },\n    {\n      \"id\": \"7701000000000000003\",\n      \"title\": \"Vibe 知识大赏：超常刺激\",\n      \"desc\": \"Vibe 知识大赏：超常刺激 #Vibe知识大赏 #科普\",\n      \"created\": \"2026-10-11 14:26\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7701000000000000003/\",\n      \"digg\": 8800,\n      \"comment\": 240,\n      \"share\": 410,\n      \"collect\": 1900,\n      \"collect_over_digg\": \"22%\"\n    },\n    {\n      \"id\": \"7701000000000000004\",\n      \"title\": \"MCP 协议 10 分钟搞懂\",\n      \"desc\": \"MCP 协议 10 分钟搞懂 #AI编程 #MCP #Agent\",\n      \"created\": \"2026-09-25 09:33\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7701000000000000004/\",\n      \"digg\": 15600,\n      \"comment\": 603,\n      \"share\": 2100,\n      \"collect\": 4800,\n      \"collect_over_digg\": \"31%\"\n    },\n    {\n      \"id\": \"7701000000000000005\",\n      \"title\": \"我的 2026 建站工具箱\",\n      \"desc\": \"我的 2026 建站工具箱 #工具分享\",\n      \"created\": \"2026-09-09 04:40\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7701000000000000005/\",\n      \"digg\": 4300,\n      \"comment\": 150,\n      \"share\": 320,\n      \"collect\": 980,\n      \"collect_over_digg\": \"23%\"\n    }\n  ]\n}"
+          }
+        ],
+        "isError": false
+      }
+    },
+    "payload": {
+      "count": 5,
+      "videos": [
+        {
+          "id": "7701000000000000001",
+          "title": "RAG 从入门到实战：我常用的三个库",
+          "desc": "RAG 从入门到实战：我常用的三个库 #AI编程 #RAG #Claude",
+          "created": "2026-11-18 19:06",
+          "url": "https://www.iesdouyin.com/share/video/7701000000000000001/",
+          "digg": 12400,
+          "comment": 536,
+          "share": 880,
+          "collect": 3200,
+          "collect_over_digg": "26%"
+        },
+        {
+          "id": "7701000000000000002",
+          "title": "信息论·惊奇之学",
+          "desc": "信息论·惊奇之学 #知识科普 #信息论",
+          "created": "2026-10-28 23:06",
+          "url": "https://www.iesdouyin.com/share/video/7701000000000000002/",
+          "digg": 20100,
+          "comment": 712,
+          "share": 1500,
+          "collect": 5600,
+          "collect_over_digg": "28%"
+        },
+        {
+          "id": "7701000000000000003",
+          "title": "Vibe 知识大赏：超常刺激",
+          "desc": "Vibe 知识大赏：超常刺激 #Vibe知识大赏 #科普",
+          "created": "2026-10-11 14:26",
+          "url": "https://www.iesdouyin.com/share/video/7701000000000000003/",
+          "digg": 8800,
+          "comment": 240,
+          "share": 410,
+          "collect": 1900,
+          "collect_over_digg": "22%"
+        },
+        {
+          "id": "7701000000000000004",
+          "title": "MCP 协议 10 分钟搞懂",
+          "desc": "MCP 协议 10 分钟搞懂 #AI编程 #MCP #Agent",
+          "created": "2026-09-25 09:33",
+          "url": "https://www.iesdouyin.com/share/video/7701000000000000004/",
+          "digg": 15600,
+          "comment": 603,
+          "share": 2100,
+          "collect": 4800,
+          "collect_over_digg": "31%"
+        },
+        {
+          "id": "7701000000000000005",
+          "title": "我的 2026 建站工具箱",
+          "desc": "我的 2026 建站工具箱 #工具分享",
+          "created": "2026-09-09 04:40",
+          "url": "https://www.iesdouyin.com/share/video/7701000000000000005/",
+          "digg": 4300,
+          "comment": 150,
+          "share": 320,
+          "collect": 980,
+          "collect_over_digg": "23%"
+        }
+      ]
+    },
+    "isError": false,
+    "text": "{\n  \"count\": 5,\n  \"videos\": [\n    {\n      \"id\": \"7701000000000000001\",\n      \"title\": \"RAG 从入门到实战：我常用的三个库\",\n      \"desc\": \"RAG 从入门到实战：我常用的三个库 #AI编程 #RAG #Claude\",\n      \"created\": \"2026-11-18 19:06\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7701000000000000001/\",\n      \"digg\": 12400,\n      \"comment\": 536,\n      \"share\": 880,\n      \"collect\": 3200,\n      \"collect_over_digg\": \"26%\"\n    },\n    {\n      \"id\": \"7701000000000000002\",\n      \"title\": \"信息论·惊奇之学\",\n      \"desc\": \"信息论·惊奇之学 #知识科普 #信息论\",\n      \"created\": \"2026-10-28 23:06\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7701000000000000002/\",\n      \"digg\": 20100,\n      \"comment\": 712,\n      \"share\": 1500,\n      \"collect\": 5600,\n      \"collect_over_digg\": \"28%\"\n    },\n    {\n      \"id\": \"7701000000000000003\",\n      \"title\": \"Vibe 知识大赏：超常刺激\",\n      \"desc\": \"Vibe 知识大赏：超常刺激 #Vibe知识大赏 #科普\",\n      \"created\": \"2026-10-11 14:26\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7701000000000000003/\",\n      \"digg\": 8800,\n      \"comment\": 240,\n      \"share\": 410,\n      \"collect\": 1900,\n      \"collect_over_digg\": \"22%\"\n    },\n    {\n      \"id\": \"7701000000000000004\",\n      \"title\": \"MCP 协议 10 分钟搞懂\",\n      \"desc\": \"MCP 协议 10 分钟搞懂 #AI编程 #MCP #Agent\",\n      \"created\": \"2026-09-25 09:33\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7701000000000000004/\",\n      \"digg\": 15600,\n      \"comment\": 603,\n      \"share\": 2100,\n      \"collect\": 4800,\n      \"collect_over_digg\": \"31%\"\n    },\n    {\n      \"id\": \"7701000000000000005\",\n      \"title\": \"我的 2026 建站工具箱\",\n      \"desc\": \"我的 2026 建站工具箱 #工具分享\",\n      \"created\": \"2026-09-09 04:40\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7701000000000000005/\",\n      \"digg\": 4300,\n      \"comment\": 150,\n      \"share\": 320,\n      \"collect\": 980,\n      \"collect_over_digg\": \"23%\"\n    }\n  ]\n}"
+  },
+  {
+    "section": "search",
+    "prompt": "我哪期讲过 RAG？最后推荐了什么库？",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "method": "tools/call",
+      "params": {
+        "name": "search_my_transcripts",
+        "arguments": {
+          "query": "RAG"
+        }
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"query\": \"RAG\",\n  \"matches\": 1,\n  \"results\": [\n    {\n      \"id\": \"7701000000000000001\",\n      \"title\": \"RAG 从入门到实战：我常用的三个库\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7701000000000000001/\",\n      \"created\": \"2026-11-18 19:06\",\n      \"has_transcript\": true,\n      \"score\": 11,\n      \"snippet\": \"这期把 RAG 讲清楚。RAG 就是让模型先去你的资料里查一遍，再带着查到的内容回答，所以它不会瞎编，也能用上你自己的私有知识。我最后推荐三个库：第一个 LlamaIndex，负责把文档切块、建索引；第二个 LangChain，负责把检索和模型调用编排成一条链；第三个 Chroma，一个能跑在本地的…\"\n    }\n  ]\n}"
+          }
+        ],
+        "isError": false
+      }
+    },
+    "payload": {
+      "query": "RAG",
+      "matches": 1,
+      "results": [
+        {
+          "id": "7701000000000000001",
+          "title": "RAG 从入门到实战：我常用的三个库",
+          "url": "https://www.iesdouyin.com/share/video/7701000000000000001/",
+          "created": "2026-11-18 19:06",
+          "has_transcript": true,
+          "score": 11,
+          "snippet": "这期把 RAG 讲清楚。RAG 就是让模型先去你的资料里查一遍，再带着查到的内容回答，所以它不会瞎编，也能用上你自己的私有知识。我最后推荐三个库：第一个 LlamaIndex，负责把文档切块、建索引；第二个 LangChain，负责把检索和模型调用编排成一条链；第三个 Chroma，一个能跑在本地的…"
+        }
+      ]
+    },
+    "isError": false,
+    "text": "{\n  \"query\": \"RAG\",\n  \"matches\": 1,\n  \"results\": [\n    {\n      \"id\": \"7701000000000000001\",\n      \"title\": \"RAG 从入门到实战：我常用的三个库\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7701000000000000001/\",\n      \"created\": \"2026-11-18 19:06\",\n      \"has_transcript\": true,\n      \"score\": 11,\n      \"snippet\": \"这期把 RAG 讲清楚。RAG 就是让模型先去你的资料里查一遍，再带着查到的内容回答，所以它不会瞎编，也能用上你自己的私有知识。我最后推荐三个库：第一个 LlamaIndex，负责把文档切块、建索引；第二个 LangChain，负责把检索和模型调用编排成一条链；第三个 Chroma，一个能跑在本地的…\"\n    }\n  ]\n}"
+  },
+  {
+    "section": "transcript",
+    "prompt": "把我讲 MCP 那条的完整文稿给我",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 5,
+      "method": "tools/call",
+      "params": {
+        "name": "get_my_transcript",
+        "arguments": {
+          "video_id": "7701000000000000004"
+        }
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 5,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"video_id\": \"7701000000000000004\",\n  \"transcript\": \"MCP 全称 Model Context Protocol，一句话：给 AI 助手插工具的统一插头。它跑在 stdio 上，消息是按行分隔的 JSON-RPC。助手启动时先问一句 tools/list，服务器回一张工具清单，每个工具带名字、说明和参数表；要用的时候发 tools/call，带上工具名和参数，服务器执行完把结果塞回 content 里。写过一个你就会发现，本质上就是把你已有的命令行能力，包成模型能看懂、能自己决定什么时候调的样子。\",\n  \"source\": \"cache\"\n}"
+          }
+        ],
+        "isError": false
+      }
+    },
+    "payload": {
+      "video_id": "7701000000000000004",
+      "transcript": "MCP 全称 Model Context Protocol，一句话：给 AI 助手插工具的统一插头。它跑在 stdio 上，消息是按行分隔的 JSON-RPC。助手启动时先问一句 tools/list，服务器回一张工具清单，每个工具带名字、说明和参数表；要用的时候发 tools/call，带上工具名和参数，服务器执行完把结果塞回 content 里。写过一个你就会发现，本质上就是把你已有的命令行能力，包成模型能看懂、能自己决定什么时候调的样子。",
+      "source": "cache"
+    },
+    "isError": false,
+    "text": "{\n  \"video_id\": \"7701000000000000004\",\n  \"transcript\": \"MCP 全称 Model Context Protocol，一句话：给 AI 助手插工具的统一插头。它跑在 stdio 上，消息是按行分隔的 JSON-RPC。助手启动时先问一句 tools/list，服务器回一张工具清单，每个工具带名字、说明和参数表；要用的时候发 tools/call，带上工具名和参数，服务器执行完把结果塞回 content 里。写过一个你就会发现，本质上就是把你已有的命令行能力，包成模型能看懂、能自己决定什么时候调的样子。\",\n  \"source\": \"cache\"\n}"
+  },
+  {
+    "section": "favorites",
+    "prompt": "我收藏了哪些别人的作品？",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 6,
+      "method": "tools/call",
+      "params": {
+        "name": "list_favorites",
+        "arguments": {
+          "limit": 3
+        }
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 6,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"count\": 3,\n  \"favorites\": [\n    {\n      \"id\": \"7688000000000000001\",\n      \"title\": \"Claude Code 高级用法合集\",\n      \"desc\": \"Claude Code 高级用法合集\",\n      \"created\": \"2026-11-07 05:20\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7688000000000000001/\",\n      \"digg\": 45000,\n      \"comment\": 1800,\n      \"share\": 6200,\n      \"collect\": 15000,\n      \"collect_over_digg\": \"33%\",\n      \"author\": \"程序员小章\"\n    },\n    {\n      \"id\": \"7688000000000000002\",\n      \"title\": \"手搓一个会用工具的 Agent\",\n      \"desc\": \"手搓一个会用工具的 Agent\",\n      \"created\": \"2026-11-06 05:20\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7688000000000000002/\",\n      \"digg\": 33000,\n      \"comment\": 1200,\n      \"share\": 4100,\n      \"collect\": 9800,\n      \"collect_over_digg\": \"30%\",\n      \"author\": \"AI 日记\"\n    },\n    {\n      \"id\": \"7688000000000000003\",\n      \"title\": \"向量数据库怎么选\",\n      \"desc\": \"向量数据库怎么选\",\n      \"created\": \"2026-11-05 05:20\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7688000000000000003/\",\n      \"digg\": 21000,\n      \"comment\": 540,\n      \"share\": 1500,\n      \"collect\": 6300,\n      \"collect_over_digg\": \"30%\",\n      \"author\": \"数据科学家老王\"\n    }\n  ]\n}"
+          }
+        ],
+        "isError": false
+      }
+    },
+    "payload": {
+      "count": 3,
+      "favorites": [
+        {
+          "id": "7688000000000000001",
+          "title": "Claude Code 高级用法合集",
+          "desc": "Claude Code 高级用法合集",
+          "created": "2026-11-07 05:20",
+          "url": "https://www.iesdouyin.com/share/video/7688000000000000001/",
+          "digg": 45000,
+          "comment": 1800,
+          "share": 6200,
+          "collect": 15000,
+          "collect_over_digg": "33%",
+          "author": "程序员小章"
+        },
+        {
+          "id": "7688000000000000002",
+          "title": "手搓一个会用工具的 Agent",
+          "desc": "手搓一个会用工具的 Agent",
+          "created": "2026-11-06 05:20",
+          "url": "https://www.iesdouyin.com/share/video/7688000000000000002/",
+          "digg": 33000,
+          "comment": 1200,
+          "share": 4100,
+          "collect": 9800,
+          "collect_over_digg": "30%",
+          "author": "AI 日记"
+        },
+        {
+          "id": "7688000000000000003",
+          "title": "向量数据库怎么选",
+          "desc": "向量数据库怎么选",
+          "created": "2026-11-05 05:20",
+          "url": "https://www.iesdouyin.com/share/video/7688000000000000003/",
+          "digg": 21000,
+          "comment": 540,
+          "share": 1500,
+          "collect": 6300,
+          "collect_over_digg": "30%",
+          "author": "数据科学家老王"
+        }
+      ]
+    },
+    "isError": false,
+    "text": "{\n  \"count\": 3,\n  \"favorites\": [\n    {\n      \"id\": \"7688000000000000001\",\n      \"title\": \"Claude Code 高级用法合集\",\n      \"desc\": \"Claude Code 高级用法合集\",\n      \"created\": \"2026-11-07 05:20\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7688000000000000001/\",\n      \"digg\": 45000,\n      \"comment\": 1800,\n      \"share\": 6200,\n      \"collect\": 15000,\n      \"collect_over_digg\": \"33%\",\n      \"author\": \"程序员小章\"\n    },\n    {\n      \"id\": \"7688000000000000002\",\n      \"title\": \"手搓一个会用工具的 Agent\",\n      \"desc\": \"手搓一个会用工具的 Agent\",\n      \"created\": \"2026-11-06 05:20\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7688000000000000002/\",\n      \"digg\": 33000,\n      \"comment\": 1200,\n      \"share\": 4100,\n      \"collect\": 9800,\n      \"collect_over_digg\": \"30%\",\n      \"author\": \"AI 日记\"\n    },\n    {\n      \"id\": \"7688000000000000003\",\n      \"title\": \"向量数据库怎么选\",\n      \"desc\": \"向量数据库怎么选\",\n      \"created\": \"2026-11-05 05:20\",\n      \"url\": \"https://www.iesdouyin.com/share/video/7688000000000000003/\",\n      \"digg\": 21000,\n      \"comment\": 540,\n      \"share\": 1500,\n      \"collect\": 6300,\n      \"collect_over_digg\": \"30%\",\n      \"author\": \"数据科学家老王\"\n    }\n  ]\n}"
+  },
+  {
+    "section": "no_text",
+    "prompt": "我那条「建站工具箱」有文稿吗？",
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "method": "tools/call",
+      "params": {
+        "name": "get_my_transcript",
+        "arguments": {
+          "video_id": "7701000000000000005"
+        }
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\n  \"video_id\": \"7701000000000000005\",\n  \"transcript\": null,\n  \"note\": \"这条作品没有生成文稿\"\n}"
+          }
+        ],
+        "isError": false
+      }
+    },
+    "payload": {
+      "video_id": "7701000000000000005",
+      "transcript": null,
+      "note": "这条作品没有生成文稿"
+    },
+    "isError": false,
+    "text": "{\n  \"video_id\": \"7701000000000000005\",\n  \"transcript\": null,\n  \"note\": \"这条作品没有生成文稿\"\n}"
+  }
+]
