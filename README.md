@@ -3,14 +3,17 @@
 围绕抖音开放平台 2026-12 发布的官方命令行工具 **`douyin-open-cli`** 做的上手记录、实测拆解和开发者玩法探索。
 
 - [docs/findings.md](docs/findings.md) — 实测拆解：真实命令面、scope、接口、认证与遥测、坑点
-- [docs/brainstorm.md](docs/brainstorm.md) — 开发者玩法 brainstorm（今天能做的 / 等开放的 / 生态向）
-- [tools/dy_digest.py](tools/dy_digest.py) — 原型：把「我的收藏 / 我的作品」变成本地 Markdown 知识库
+- [docs/brainstorm.md](docs/brainstorm.md) — 开发者玩法 brainstorm，含花叔原帖要点对照，按「现在能做 / 需补位 / 等恢复」分层
+- [tools/dy_digest.py](tools/dy_digest.py) — 原型：把「我的作品 / 我的收藏」变成本地 Markdown 知识库和复盘表
 
-> 一句话结论：媒体报道里的「9 大模块 37 条命令」（投稿、评论、搜索、AI 分身……）在当前公开版 **v1.0.12** 里大多不可见。
-> 公开包只有 `auth`、`video list / text / parse`、`user favorites`、`self update` 这几条命令，能力由服务端渠道和授权 scope 控制。
-> 所以**现在最实用的方向是「读」**：把自己的作品和收藏转成文本，再交给 Agent 处理。
+> 一句话结论：CLI 12-04 上线时能力很全（搜索、评论、观看历史、投稿、AI 分身），**12-05 凌晨就收回了大半**。
+> 当前公开版 **v1.0.12** 只剩 `auth`、`video list / text / parse`、`user favorites`、`self update`，而且 `video text` 只能查**自己**的作品。
+> 所以现在最实用的方向是**复盘自己的作品和口播稿**；其他玩法要么等官方恢复，要么自己评估「补位」的风险。
 
 ## 安装
+
+官方安装指南（写给 AI 看的，可以直接丢给 Agent 让它自己装）：
+<https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/douyin-open-cli-installation-guide.md>
 
 官方发行地址（抖音 CDN）：`https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/`
 最新版本接口：`https://open.douyin.com/api/douyin/v1/cli/version/`（2026-12-05 返回 `1.0.12`）
@@ -60,21 +63,21 @@ Agent 场景用非阻塞流程：`auth login --begin` → 展示返回的 `data.
 ## 快速试用
 
 ```powershell
-douyin-open-cli video list --count 10                 # 我的作品（毫秒时间戳分页）
+douyin-open-cli video list --count 10                 # 我的作品，带四项互动（毫秒时间戳分页）
 douyin-open-cli user favorites --count 10             # 我的收藏（微秒时间戳分页！）
-douyin-open-cli video text --video-id <作品ID>         # 作品文本（high_quality_text）
+douyin-open-cli video text --video-id <我的作品ID>     # 文稿 high_quality_text，只能查自己的作品
 douyin-open-cli help video text                       # 以本机 help 为准
 ```
 
 ## 原型：dy_digest
 
 ```powershell
-python tools/dy_digest.py favorites --limit 30 --out notes    # 收藏 → Markdown 笔记
-python tools/dy_digest.py mine --limit 30 --out my-works      # 我的作品 → 口播稿档案
-python tools/dy_digest.py favorites --raw-only                # 只落原始 JSON，先看字段
+python tools/dy_digest.py mine --limit 30 --out notes/my-works      # 我的作品 → 口播稿 + 复盘表
+python tools/dy_digest.py favorites --limit 30 --out notes/saved    # 收藏清单（拿不到别人的文稿）
+python tools/dy_digest.py mine --raw-only                           # 只落原始 JSON，先看字段
 ```
 
-只用 Python 标准库；串行调用、带间隔和本地缓存（同一作品不重复请求文本）。详见 [tools/README.md](tools/README.md)。
+只用 Python 标准库；串行调用、带间隔和本地缓存（同一作品不重复请求文稿）。详见 [tools/README.md](tools/README.md)。
 
 ## 合规提醒
 

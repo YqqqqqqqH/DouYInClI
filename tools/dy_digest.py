@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""dy_digest: turn your Douyin favorites / own works into a local Markdown knowledge base.
+"""dy_digest: turn your Douyin works / favorites into a local Markdown knowledge base.
 
-Built on the official `douyin-open-cli` (v1.0.12 public commands only):
-  user favorites  -> my favorited works      (time cursor in MICROseconds)
-  video list      -> my own published works  (time cursor in MILLIseconds)
-  video text      -> high_quality_text of one work
+Built on the official `douyin-open-cli` (public build >= 1.0.11, after the 2026-12-05 rollback):
+  video list      -> my own works, AwemeList + StatisticsInfo   (cursor in ms)
+  user favorites  -> my favorites, Items + ItemTimeMap          (cursor in µs)
+  video text      -> high_quality_text — since 2026-12-05 ONLY for your own works
 
-Standard library only. Calls are serial, spaced by --sleep, and text results are
-cached so the same work is never requested twice.
+Standard library only. Calls are serial, spaced by --sleep, and transcripts are cached so
+the same work is never requested twice.
 
-The response field names of the list endpoints are not documented in the bundled
-Skill, so extraction below is defensive (it searches for common key spellings).
-Run once with --raw-only and look at the JSON if anything comes out empty.
+Response schema (ItemInfo.BaseInfo / StatisticsInfo / ShareInfo, gateway wrapper data.data)
+follows what huashu-douyin-kit (MIT) observed against the live API; extraction falls back to
+a defensive key search if the shape changes. Use --raw-only to inspect the real JSON.
 """
 from __future__ import annotations
 
@@ -28,18 +28,24 @@ from pathlib import Path
 from typing import Any, Iterable
 
 KINDS = {
-    # kind: (cli args, time unit per second, label)
-    "favorites": (["user", "favorites"], 1_000_000, "我的收藏"),
-    "mine": (["video", "list"], 1_000, "我的作品"),
+    # kind: (cli args, list key, time-map key, time-map unit per second, label)
+    "mine": (["video", "list"], "AwemeList", None, 1, "我的作品"),
+    "favorites": (["user", "favorites"], "Items", "ItemTimeMap", 1_000_000, "我的收藏"),
 }
 
-ID_KEYS = ("item_id", "itemid", "aweme_id", "awemeid", "video_id", "videoid", "id")
-TITLE_KEYS = ("title", "desc", "description", "item_title", "caption")
-TIME_KEYS = ("create_time", "createtime", "publish_time", "publishtime", "collect_time", "collecttime")
-AUTHOR_KEYS = ("nickname", "author_name", "authorname", "author_nickname")
-CURSOR_KEYS = ("cursor", "max_cursor", "maxcursor", "next_cursor", "nextcursor")
-HAS_MORE_KEYS = ("has_more", "hasmore")
+ID_KEYS = ("id", "item_id", "itemid", "aweme_id", "awemeid", "video_id", "videoid")
+TITLE_KEYS = ("itemtitle", "item_title", "title")
+DESC_KEYS = ("desc", "description", "caption")
+TIME_KEYS = ("createtime", "create_time", "publishtime", "publish_time")
+AUTHOR_KEYS = ("nickname", "author_name", "authorname")
 TEXT_KEYS = ("high_quality_text", "highqualitytext")
+STAT_KEYS = {  # name: candidate keys inside StatisticsInfo
+    "digg": ("DiggCountI64", "DiggCount", "digg_count"),
+    "comment": ("CommentCountI64", "CommentCount", "comment_count"),
+    "share": ("ShareCountI64", "ShareCount", "share_count"),
+    "collect": ("CollectCountI64", "CollectCount", "collect_count"),
+}
+OWN_ONLY_MARK = "只能查自己"  # 28001007 message for other people's works since 2026-12-05
 
 
 class CliError(RuntimeError):
@@ -47,51 +53,49 @@ class CliError(RuntimeError):
         super().__init__(message)
         self.payload = payload
 
+    def mentions(self, needle: str) -> bool:
+        return needle in str(self) or needle in json.dumps(self.payload, ensure_ascii=False)
+
 
 # ---------------------------------------------------------------- JSON helpers
 
-def _norm(key: str) -> str:
-    return key.lower()
-
-
 def find_key(obj: Any, keys: Iterable[str]) -> Any:
-    """Depth-first search for the first value whose key matches one of `keys` (case-insensitive)."""
-    wanted = {_norm(k) for k in keys}
-    stack = [obj]
-    while stack:
-        cur = stack.pop(0)
+    """Breadth-first search for the first non-empty value whose key matches `keys` (case-insensitive)."""
+    wanted = {k.lower() for k in keys}
+    queue = [obj]
+    while queue:
+        cur = queue.pop(0)
         if isinstance(cur, dict):
             for k, v in cur.items():
-                if _norm(k) in wanted and v not in (None, ""):
+                if k.lower() in wanted and v not in (None, ""):
                     return v
-            stack.extend(v for v in cur.values() if isinstance(v, (dict, list)))
+            queue.extend(v for v in cur.values() if isinstance(v, (dict, list)))
         elif isinstance(cur, list):
-            stack.extend(v for v in cur if isinstance(v, (dict, list)))
+            queue.extend(v for v in cur if isinstance(v, (dict, list)))
     return None
 
 
-def _has_id(d: dict) -> bool:
-    return any(_norm(k) in ID_KEYS for k in d)
-
-
 def find_items(obj: Any) -> list[dict]:
-    """Return the first list of dicts that look like works (have an id-like key)."""
-    stack = [obj]
-    while stack:
-        cur = stack.pop(0)
+    """Fallback: the first list of dicts that look like works (have an id-like key somewhere)."""
+    queue = [obj]
+    while queue:
+        cur = queue.pop(0)
         if isinstance(cur, list) and cur and all(isinstance(x, dict) for x in cur):
-            if any(_has_id(x) or find_key(x, ID_KEYS) is not None for x in cur):
+            if any(find_key(x, ID_KEYS) is not None for x in cur):
                 return cur
         if isinstance(cur, dict):
-            stack.extend(v for v in cur.values() if isinstance(v, (dict, list)))
+            queue.extend(v for v in cur.values() if isinstance(v, (dict, list)))
         elif isinstance(cur, list):
-            stack.extend(v for v in cur if isinstance(v, (dict, list)))
+            queue.extend(v for v in cur if isinstance(v, (dict, list)))
     return []
 
 
-def item_id(item: dict) -> str | None:
-    v = find_key(item, ID_KEYS)
-    return str(v) if v is not None else None
+def unwrap(payload: Any) -> dict:
+    """CLI envelope {"ok", "data"}; the gateway may wrap business fields again in data.data."""
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if isinstance(data, dict) and isinstance(data.get("data"), dict):
+        return data["data"]
+    return data if isinstance(data, dict) else {}
 
 
 def to_datetime(value: Any) -> dt.datetime | None:
@@ -109,6 +113,55 @@ def to_datetime(value: Any) -> dt.datetime | None:
     return None
 
 
+def _int(v: Any) -> int | None:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def normalize(it: dict, time_map: dict | None = None, unit: int = 1) -> dict:
+    """Flatten one AwemeList / Items entry into the fields the notes need."""
+    info = it.get("ItemInfo") if isinstance(it.get("ItemInfo"), dict) else it
+    base = info.get("BaseInfo") if isinstance(info.get("BaseInfo"), dict) else info
+    stats = info.get("StatisticsInfo") if isinstance(info.get("StatisticsInfo"), dict) else {}
+    vid = base.get("Id")
+    if vid is None:
+        vid = find_key(it, ID_KEYS)
+    vid = str(vid) if vid is not None else None
+
+    author = None
+    related = it.get("RelatedUserInfo")
+    if isinstance(related, dict):
+        for u in related.values():
+            if isinstance(u, dict):
+                author = (u.get("BaseInfo") or u).get("Nickname")
+                break
+    author = author or find_key(it, AUTHOR_KEYS)
+
+    saved = None
+    if time_map and vid in time_map:
+        saved = to_datetime((_int(time_map[vid]) or 0) // unit) if unit > 1 else to_datetime(time_map[vid])
+
+    return {
+        "id": vid,
+        "title": find_key(base, TITLE_KEYS) or "",
+        "desc": find_key(base, DESC_KEYS) or "",
+        "created": to_datetime(find_key(base, TIME_KEYS)),
+        "saved": saved,
+        "author": author,
+        "url": (info.get("ShareInfo") or {}).get("Url") if isinstance(info.get("ShareInfo"), dict) else None,
+        "filtered": it.get("FilterReason") or info.get("FilterReason") or None,
+        **{name: next((_int(stats[k]) for k in keys if k in stats), None) for name, keys in STAT_KEYS.items()},
+    }
+
+
+def headline(w: dict, width: int = 60) -> str:
+    raw = w["title"] or (w["desc"] or "").split("#")[0]
+    line = (str(raw).strip().splitlines() or [""])[0].strip()
+    return line[:width] or f"作品 {w['id']}"
+
+
 # ---------------------------------------------------------------- CLI wrapper
 
 def default_cli() -> list[str]:
@@ -118,10 +171,11 @@ def default_cli() -> list[str]:
     found = shutil.which("douyin-open-cli")
     if found:
         return [found]
-    local = os.environ.get("LOCALAPPDATA")
-    if local:
-        p = Path(local) / "douyin-open-cli" / "bin" / "douyin-open-cli.exe"
-        if p.exists():
+    for p in (
+        Path(os.environ.get("LOCALAPPDATA", "")) / "douyin-open-cli" / "bin" / "douyin-open-cli.exe",
+        Path.home() / ".local" / "bin" / "douyin-open-cli",
+    ):
+        if p.is_file():
             return [str(p)]
     return ["douyin-open-cli"]
 
@@ -139,13 +193,8 @@ class DouyinCli:
             time.sleep(wait)
         self._last_call = time.monotonic()
         proc = subprocess.run(
-            self.cli + args,
-            input=stdin,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=self.timeout,
+            self.cli + args, input=stdin, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=self.timeout,
         )
         # Business JSON is on stdout; update notices go to stderr and are ignored.
         try:
@@ -154,14 +203,13 @@ class DouyinCli:
             tail = (proc.stderr or proc.stdout).strip()[-500:]
             raise CliError(f"`{' '.join(args)}` exited {proc.returncode} without JSON: {tail}")
         if isinstance(payload, dict) and payload.get("ok") is False:
-            err = payload.get("error") or {}
-            code = err.get("code") if isinstance(err, dict) else None
-            msg = err.get("message") if isinstance(err, dict) else str(err)
-            raise CliError(f"{code or 'ERROR'}: {msg or 'request failed'}", payload)
+            err = payload.get("error") if isinstance(payload.get("error"), dict) else {}
+            data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+            parts = [str(err.get("code") or "ERROR"), str(err.get("message") or "request failed")]
+            if data.get("err_no"):
+                parts.append(f"err_no={data['err_no']} {data.get('err_msg') or ''}".strip())
+            raise CliError(": ".join(parts), payload)
         return payload
-
-    def auth_status(self) -> dict:
-        return self.run(["auth", "status"])
 
     def list_page(self, kind: str, count: int, max_time: int | None) -> dict:
         args = list(KINDS[kind][0]) + ["--count", str(count)]
@@ -170,7 +218,7 @@ class DouyinCli:
         return self.run(args)
 
     def video_text(self, vid: str) -> str | None:
-        # --data - keeps the id as a string (no integer precision loss) and avoids shell quoting.
+        # --data - keeps the id a string (no integer precision loss) and avoids shell quoting.
         payload = self.run(["video", "text", "--data", "-"], stdin=json.dumps({"item_id": vid}))
         text = find_key(payload, TEXT_KEYS)
         return str(text) if text else None
@@ -179,130 +227,162 @@ class DouyinCli:
 # ---------------------------------------------------------------- pipeline
 
 def collect(cli: DouyinCli, kind: str, limit: int, page_size: int, raw_dir: Path | None) -> list[dict]:
-    items: list[dict] = []
+    _, list_key, map_key, unit, _ = KINDS[kind]
+    works: list[dict] = []
     seen: set[str] = set()
     cursor: int | None = None
     page = 0
-    while len(items) < limit:
+    while len(works) < limit:
         page += 1
-        resp = cli.list_page(kind, min(page_size, limit - len(items)) if page_size > 0 else 20, cursor)
+        resp = cli.list_page(kind, min(page_size, limit - len(works)), cursor)
         if raw_dir is not None:
             raw_dir.mkdir(parents=True, exist_ok=True)
             (raw_dir / f"{kind}-page-{page:03d}.json").write_text(
-                json.dumps(resp, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
-        batch = find_items(resp)
+                json.dumps(resp, ensure_ascii=False, indent=2), encoding="utf-8")
+        biz = unwrap(resp)
+        batch = biz.get(list_key)
+        if not isinstance(batch, list):
+            batch = find_items(resp)
+        time_map = biz.get(map_key) if map_key and isinstance(biz.get(map_key), dict) else None
         new = 0
         for it in batch:
-            vid = item_id(it)
-            if vid and vid not in seen:
-                seen.add(vid)
-                items.append(it)
+            if not isinstance(it, dict):
+                continue
+            w = normalize(it, time_map, unit)
+            if w["id"] and w["id"] not in seen:
+                seen.add(w["id"])
+                works.append(w)
                 new += 1
-        has_more = find_key(resp, HAS_MORE_KEYS)
-        next_cursor = find_key(resp, CURSOR_KEYS)
-        try:
-            next_cursor = int(next_cursor) if next_cursor is not None else None
-        except (TypeError, ValueError):
-            next_cursor = None
-        if new == 0 or has_more in (False, 0, "false") or next_cursor is None:
+        has_more = biz.get("HasMore", find_key(biz, ("has_more", "hasmore")))
+        next_cursor = _int(biz.get("Cursor", find_key(biz, ("cursor", "max_cursor", "next_cursor"))))
+        if new == 0 or has_more in (False, 0, "false") or not next_cursor:
             break
-        if cursor is not None and next_cursor >= cursor:  # cursor must move backwards in time
+        if cursor is not None and next_cursor >= cursor:  # cursor must move back in time
             break
         cursor = next_cursor
-    return items[:limit]
+    return works[:limit]
 
 
 def _slug(s: str) -> str:
     return re.sub(r"[^0-9A-Za-z_-]", "_", s)[:64]
 
 
-def _yaml_str(s: Any) -> str:
-    return json.dumps("" if s is None else str(s), ensure_ascii=False)
+def _yaml(v: Any) -> str:
+    if v is None:
+        return "null"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, dt.datetime):
+        v = v.isoformat(timespec="seconds")
+    return json.dumps(str(v), ensure_ascii=False)
 
 
-def render_note(kind: str, it: dict, text: str | None, error: str | None) -> tuple[str, str]:
-    vid = item_id(it) or "unknown"
-    title = find_key(it, TITLE_KEYS)
-    when = to_datetime(find_key(it, TIME_KEYS))
-    author = find_key(it, AUTHOR_KEYS)
-    date = when.strftime("%Y-%m-%d") if when else "undated"
-    name = f"{date}-{_slug(vid)}.md"
-    heading = (str(title).strip().splitlines() or [""])[0][:80] if title else f"作品 {vid}"
-    lines = [
-        "---",
-        f"id: {_yaml_str(vid)}",
-        f"source: {_yaml_str(KINDS[kind][2])}",
-        f"title: {_yaml_str(title)}",
-        f"author: {_yaml_str(author)}",
-        f"time: {_yaml_str(when.isoformat(timespec='seconds') if when else '')}",
-        f"fetched_at: {_yaml_str(dt.datetime.now().isoformat(timespec='seconds'))}",
-        "tags: [douyin]",
-        "---",
-        "",
-        f"# {heading}",
-        "",
-    ]
+def ratio(a: int | None, b: int | None) -> str:
+    return f"{a / b:.0%}" if a is not None and b else "-"
+
+
+def render_note(kind: str, w: dict, text: str | None, note: str | None) -> tuple[str, str]:
+    when = w["saved"] or w["created"]
+    name = f"{when:%Y-%m-%d}-{_slug(w['id'])}.md" if when else f"undated-{_slug(w['id'])}.md"
+    fm = {
+        "id": w["id"], "source": KINDS[kind][4], "title": headline(w, 200), "author": w["author"],
+        "created": w["created"], "saved": w["saved"], "url": w["url"],
+        "digg": w["digg"], "comment": w["comment"], "share": w["share"], "collect": w["collect"],
+        "fetched_at": dt.datetime.now(),
+    }
+    lines = ["---"] + [f"{k}: {_yaml(v)}" for k, v in fm.items() if v is not None] + ["tags: [douyin]", "---", ""]
+    lines += [f"# {headline(w, 80)}", ""]
+    if w["url"]:
+        lines += [f"[在抖音打开]({w['url']})", ""]
+    if w["digg"] is not None:
+        lines += [f"赞 {w['digg']} · 评 {w['comment']} · 转 {w['share']} · 藏 {w['collect']}"
+                  f"（收藏/点赞 {ratio(w['collect'], w['digg'])}）", ""]
+    if w["desc"] and w["desc"].strip() != str(w["title"]).strip():
+        lines += ["## 简介", "", w["desc"].strip(), ""]
+    if w["filtered"]:
+        lines += [f"> 作品已删除或不可见（{w['filtered']}）", ""]
     if text:
-        lines += ["## 文本", "", text.strip(), ""]
-    else:
-        lines += [f"> 未获取到文本{f'：{error}' if error else ''}", ""]
+        lines += ["## 文稿", "", text.strip(), ""]
+    elif note:
+        lines += [f"> 没有文稿：{note}", ""]
     lines += ["## 我的笔记", "", "- ", ""]
     return name, "\n".join(lines)
+
+
+def render_index(kind: str, rows: list[tuple[str, dict, bool]]) -> str:
+    out = [f"# {KINDS[kind][4]}", "", f"生成于 {dt.datetime.now():%Y-%m-%d %H:%M}，共 {len(rows)} 条。", ""]
+    if kind == "mine":
+        out += ["| 发布 | 标题 | 赞 | 评 | 转 | 藏 | 藏/赞 | 文稿 |", "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |"]
+        for name, w, has_text in rows:
+            date = f"{w['created']:%Y-%m-%d}" if w["created"] else ""
+            title = headline(w, 40).replace("|", "/")
+            out.append(f"| {date} | [{title}]({name}) | {w['digg'] if w['digg'] is not None else '-'} | "
+                       f"{w['comment'] if w['comment'] is not None else '-'} | {w['share'] if w['share'] is not None else '-'} | "
+                       f"{w['collect'] if w['collect'] is not None else '-'} | {ratio(w['collect'], w['digg'])} | "
+                       f"{'✓' if has_text else ''} |")
+    else:
+        for name, w, has_text in rows:
+            by = f" · {w['author']}" if w["author"] else ""
+            out.append(f"- [{headline(w)}]({name}){by}{' · 有文稿' if has_text else ''}")
+    return "\n".join(out) + "\n"
 
 
 def build(cli: DouyinCli, kind: str, out: Path, limit: int, page_size: int,
           raw_only: bool, no_text: bool, log=print) -> dict:
     out.mkdir(parents=True, exist_ok=True)
-    raw_dir = out / "raw"
-    items = collect(cli, kind, limit, page_size, raw_dir)
-    log(f"{KINDS[kind][2]}：取到 {len(items)} 条")
+    works = collect(cli, kind, limit, page_size, out / "raw")
+    log(f"{KINDS[kind][4]}：取到 {len(works)} 条")
     if raw_only:
-        log(f"原始 JSON 已写入 {raw_dir}")
-        return {"items": len(items), "notes": 0}
+        log(f"原始 JSON 已写入 {out / 'raw'}")
+        return {"items": len(works), "notes": 0}
 
     cache_path = out / ".cache" / "texts.json"
     cache: dict[str, dict] = {}
     if cache_path.exists():
         cache = json.loads(cache_path.read_text(encoding="utf-8"))
 
+    text_on, blocked = not no_text, None
     rows = []
-    for i, it in enumerate(items, 1):
-        vid = item_id(it) or ""
-        text, error = None, None
-        if not no_text and vid:
-            if vid in cache:
-                text, error = cache[vid].get("text"), cache[vid].get("error")
-            else:
-                try:
-                    text = cli.video_text(vid)
-                except CliError as e:
-                    error = str(e)
-                cache[vid] = {"text": text, "error": error}
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
-        name, body = render_note(kind, it, text, error)
+    for i, w in enumerate(works, 1):
+        text, note = None, None
+        if w["id"] in cache:
+            text, note = cache[w["id"]].get("text"), cache[w["id"]].get("note")
+        elif blocked:
+            note = blocked
+        elif text_on and not w["filtered"]:
+            try:
+                text = cli.video_text(w["id"])
+                note = None if text else "接口未返回文稿"
+                cache[w["id"]] = {"text": text, "note": note}
+            except CliError as e:
+                note = str(e)
+                if e.mentions(OWN_ONLY_MARK):
+                    # Policy, not data: don't cache it, and stop asking for the rest of this run.
+                    blocked = "video text 目前只能查自己的作品"
+                    note = blocked
+                    log(f"  ! {blocked}，后面的作品不再请求文稿")
+                else:  # e.g. 28001007 item_id not available: stable, cache it
+                    cache[w["id"]] = {"text": None, "note": note}
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
+        name, body = render_note(kind, w, text, note)
         (out / name).write_text(body, encoding="utf-8")
-        title = find_key(it, TITLE_KEYS)
-        rows.append((name, (str(title).splitlines() or [""])[0][:60] if title else vid, bool(text)))
-        log(f"  [{i}/{len(items)}] {name}{'' if text or no_text else '（无文本）'}")
+        rows.append((name, w, bool(text)))
+        log(f"  [{i}/{len(works)}] {name}{'' if text else '（无文稿）'}")
 
-    index = [f"# {KINDS[kind][2]}", "", f"生成于 {dt.datetime.now():%Y-%m-%d %H:%M}，共 {len(rows)} 条。", ""]
-    index += [f"- [{t}]({n}){'' if ok else ' · 无文本'}" for n, t, ok in rows]
-    (out / "index.md").write_text("\n".join(index) + "\n", encoding="utf-8")
-    return {"items": len(items), "notes": len(rows), "with_text": sum(ok for *_, ok in rows)}
+    (out / "index.md").write_text(render_index(kind, rows), encoding="utf-8")
+    return {"items": len(works), "notes": len(rows), "with_text": sum(1 for *_, t in rows if t)}
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="抖音收藏 / 作品 → Markdown 知识库（基于 douyin-open-cli）")
-    ap.add_argument("kind", choices=sorted(KINDS), help="favorites=我的收藏, mine=我的作品")
+    ap = argparse.ArgumentParser(description="抖音作品 / 收藏 → Markdown 知识库（基于 douyin-open-cli）")
+    ap.add_argument("kind", choices=sorted(KINDS), help="mine=我的作品（含文稿、互动数据）, favorites=我的收藏")
     ap.add_argument("--limit", type=int, default=30, help="最多处理多少条（默认 30）")
     ap.add_argument("--page-size", type=int, default=20, help="每页条数 1-30（默认 20）")
     ap.add_argument("--out", type=Path, default=None, help="输出目录（默认 out/<kind>）")
     ap.add_argument("--sleep", type=float, default=1.0, help="两次调用的最小间隔秒数（默认 1）")
-    ap.add_argument("--raw-only", action="store_true", help="只保存列表原始 JSON，不取文本")
-    ap.add_argument("--no-text", action="store_true", help="只生成列表笔记，不调用 video text")
-    ap.add_argument("--skip-auth-check", action="store_true", help="跳过开头的 auth status 检查")
+    ap.add_argument("--raw-only", action="store_true", help="只保存列表原始 JSON，不取文稿")
+    ap.add_argument("--no-text", action="store_true", help="不调用 video text")
     ap.add_argument("--cli", nargs="+", default=None, help="CLI 命令（默认自动查找 douyin-open-cli）")
     a = ap.parse_args(argv)
 
@@ -317,21 +397,18 @@ def main(argv: list[str] | None = None) -> int:
     cli = DouyinCli(a.cli or default_cli(), sleep=a.sleep)
     out = a.out or Path("out") / a.kind
 
+    # No `auth status` gate: an expired access token is refreshed by business commands
+    # themselves, so only AUTH_REQUIRED from a real call means "scan again".
     try:
-        if not a.skip_auth_check:
-            st = cli.auth_status()
-            logged_in = find_key(st, ("logged_in",))
-            if logged_in is False:
-                print("未登录或票据缺失：请先运行 `douyin-open-cli auth login` 扫码。", file=sys.stderr)
-                return 2
         stats = build(cli, a.kind, out, a.limit, a.page_size, a.raw_only, a.no_text)
     except FileNotFoundError:
         print("找不到 douyin-open-cli，请先安装，或用 --cli 指定路径。", file=sys.stderr)
         return 127
     except CliError as e:
+        if e.mentions("AUTH_REQUIRED"):
+            print("需要登录：运行 `douyin-open-cli auth login` 用抖音 App 扫码。", file=sys.stderr)
+            return 2
         print(f"调用失败：{e}", file=sys.stderr)
-        if "AUTH_REQUIRED" in str(e):
-            print("登录已失效：运行 `douyin-open-cli auth login` 重新扫码。", file=sys.stderr)
         return 1
     print(json.dumps({"out": str(out), **stats}, ensure_ascii=False))
     return 0

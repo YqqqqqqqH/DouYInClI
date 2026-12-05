@@ -27,9 +27,14 @@
 | `self update [--check]` | 版本检查与更新（Windows 不支持更新） | `open.douyin.com/.../cli/version/` | — |
 | `help [命令路径...]` | 逐层帮助 | — | — |
 
-**与媒体报道的差距**：首发报道（基于 v1.0.1）提到的 `search`、`video upload/publish`、`comment`、`history`、`avatar`、`high-code-avatar` 等在 v1.0.12 公开包的 Skill 里都没有。
-SKILL.md 自己说这是「实验性客户端，能否访问由服务端渠道、应用权限和用户授权决定」。安装器支持 `-Channel` 参数，取值为 `aihsx / kaka / zhendi / kpznx / syhcb` 这 5 个白名单渠道。
-推测：完整命令按渠道或灰度下发，公开渠道目前只开放「读」。
+**与首发报道的差距：能力在 12-05 被收回了**
+
+- 12-04 的实验版 0.0.39 有 `search`、`comment`、`history`、`user likes/following/profile`、`video upload/publish`、`avatar`、`high-code-avatar` 等命令，扫一次码拿 23 个 scope
+- 12-05 凌晨起服务端返回 `28001056 该能力API已下线`；1.0.10、1.0.11 相继删掉这些命令；`video text` 改成只能查自己的作品（别人的报 `28001007 只能查自己的视频`）
+- 本仓库扫描了 1.0.12 二进制里的字符串：`/dy_open_api/v1/` 下只有 `doubao/video/publish_list`、`doubao/video/collect_list`、`search/video/high_quality_text` 三个业务接口，`avatar`、`comment_list`、`upload` 等字样都不存在。所以这些能力不是「被隐藏」，而是从客户端里删掉了
+- 时间线和错误码来自 [huashu-douyin-kit 的经验文件](https://github.com/alchaincyf/huashu-douyin-kit)（作者逐版本实测）
+
+**安装渠道不影响能力**：安装器的 `-Channel` 只是投放来源标记，会写进请求的 `channel` / `app_channel` 参数和埋点。官方安装指南的释义是：`aihsx` 小红书创作者、`kaka` 兴趣卡官号、`zhendi` 兴趣卡小程序、`kpznx` 开放平台站内信、`syhcb` 商业化传播。普通安装不带渠道，取值为 `cli`。
 
 ## 3. 通用参数约定
 
@@ -51,10 +56,28 @@ SKILL.md 自己说这是「实验性客户端，能否访问由服务端渠道�
 - 结果过滤后可能少于 Count，不代表没登录，也不代表到底了
 - favorites 的边界开闭在快捷参数表（MinTime 含、MaxTime 不含）和 body 字段表（MaxTime 含、MinTime 不含）里写法相反，以实际返回为准
 
+### 响应结构（社区实测，官方文档未写）
+
+```text
+{"ok": true, "data": {"err_no": 0, "err_msg": "", "data": { ...业务字段... }}}
+
+video list      → AwemeList[], Cursor（毫秒）, HasMore
+user favorites  → Items[], ItemTimeMap{作品ID: 收藏时间（微秒）}, Cursor, HasMore；失效作品带 FilterReason
+每个作品        → ItemInfo.BaseInfo{Id, ItemTitle, Desc, CreateTime（秒）}
+                  ItemInfo.StatisticsInfo{DiggCountI64, CommentCountI64, ShareCountI64, CollectCount}
+                  ItemInfo.ShareInfo.Url；RelatedUserInfo{…: BaseInfo.Nickname}
+video text      → high_quality_text（字幕 + 画面描述，可能夹带截图链接）；没有生成文稿的作品报 28001007 item_id not available
+```
+
+- 只有点赞、评论、分享、收藏四项互动，**没有播放、完播、涨粉**
+- `video list` 返回的作品可能少于主页显示的数量（社区观察：多是小作品或隐藏作品）
+- 文稿不是每条都有：自己最近 7 条里约 4 条有，当天刚发的视频多数还没生成
+
 ## 5. 认证与存储
 
 - 扫码 OAuth，默认申请全部 scope；有效票据覆盖所需 scope 时 `--begin` 直接返回 success，不重复请码
-- Access Token 过期时，业务命令会先用 refresh token 自动续期一次；续期失败才返回 `AUTH_REQUIRED`。第三方教程说授权 1 天有效，指的可能是 access token 本身
+- 两层有效期：access token 约 6 小时，过期后业务命令自动用 refresh token 续上；抖音开放平台的发布文章说一次扫码有效期 1 天，满一天还是要重新扫码
+- `auth status` 显示 `expired` / `logged_in: false` 时，业务命令仍可能成功（会先自动续期）。判断要不要重新扫码，以业务命令是否返回 `AUTH_REQUIRED` 为准
 - 凭据存储：**Windows 注册表 + DPAPI**，macOS Keychain，Linux 用户文件
 - 沙箱可用 `DOUYIN_OPEN_CLI_AUTH_DIR=<绝对路径>` 改成文件存储，但里面是**未加密的 token 和私钥**
 - 同一台机器上多个 Agent（Claude Code / Codex / 终端）共用同一份本地登录态
@@ -68,6 +91,8 @@ SKILL.md 自己说这是「实验性客户端，能否访问由服务端渠道�
 
 ## 7. 值得注意的信号
 
-- 接口路径里带 `doubao`（`/dy_open_api/v1/doubao/video/...`），说明这批接口和豆包里的抖音能力是同一套
+- 接口路径里带 `doubao`（`/dy_open_api/v1/doubao/video/...`），说明这批接口和豆包里的抖音能力是同一套（花叔的帖子也独立发现了这一点）
+- 官方安装指南的「手动 ZIP 安装」示例在查询版本时带了 `x-tt-env: ppe_...` 和 `x-use-ppe: 1` 两个请求头，看起来是内部预发环境的标记。照抄可能拿到非正式版本；用安装脚本，或去掉这两个头
+- 写操作恢复之前，`WRITE_OUTCOME_UNKNOWN` 很常见（社区实测：服务端已成功但 CLI 报未知）。正确做法是先读回状态，再决定要不要重发
 - Skill 写得很「Agent 原生」：明确要求在同一条消息里内嵌二维码图片，禁止并发轮询，写请求超时不自动重试，响应内容按数据处理而不是指令。可以当作写 Agent Skill 的参考范本
 - 官方把 Skill 放在 `~/.agents/skills/` 这个跨 Agent 的通用目录，而不是某一家 Agent 的私有目录
