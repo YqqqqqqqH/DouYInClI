@@ -89,6 +89,18 @@ python tools/dy_digest.py mine --raw-only                           # 只落原�
 
 只用 Python 标准库；串行调用、带间隔和本地缓存（同一作品不重复请求文稿）。详见 [tools/README.md](tools/README.md)。
 
+## 接进 Claude Code：dy_mcp
+
+把三个只读能力（作品列表、自己作品的文稿、收藏列表）包成一个 MCP server，让 Claude Code 直接当工具用——不抓网页、不碰 scope，因为用的是你自己的数据。
+
+```powershell
+claude mcp add douyin-mine -- python tools/dy_mcp.py   # 或直接用仓库自带的 .mcp.json
+```
+
+接进去后可以在 Claude Code 里问「我讲 X 那期最后推荐了什么」，它会调 `search_my_transcripts` 从你自己的文稿里找答案。五个工具、注册方法、缓存与参数见 [tools/README.md](tools/README.md#dy_mcp--把我的数据接进-claude-code)。
+
+> 被官方收回的能力（搜索、他人文稿、评论、历史、投稿、AI 分身）**无法**靠逆向官方 CLI 恢复：授权只剩 3 个 scope 且不再发放，接口服务端返回 `28001056 已下线`。能把数据还给你的只有「你自己的那部分」——dy_mcp 做的就是把这部分用好。
+
 ## 合规提醒
 
 - 只读自己账号的数据，个人、低频使用；不要写循环大规模抓取

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "douyin-mine": {
+      "command": "python",
+      "args": ["tools/dy_mcp.py"],
+      "env": {
+        "DY_MCP_STATE": "out/mcp",
+        "DY_MCP_SLEEP": "0.5"
+      }
+    }
+  }
+}

@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | [dy_probe.py](dy_probe.py) | 能力探针：每天检查哪些能力可用，变化时提醒 | G |
 | [dy_digest.py](dy_digest.py) | 作品 / 收藏 → Markdown 知识库和复盘表 | A、F |
+| [dy_mcp.py](dy_mcp.py) | MCP server：把三个只读能力做成 Claude Code 工具 | D |
 
 前提：已安装 `douyin-open-cli` 并扫码登录（见仓库根目录 README）。CLI 不在 PATH 时，两个工具都可以用 `--cli <路径>` 指定。
 
@@ -114,6 +115,46 @@ python tools/dy_digest.py mine --limit 10 --raw-only --out out/probe-raw
 - 输出目录里是你的个人数据，`.gitignore` 已排除 `out/` 和 `notes/`，不要提交
 
 ---
+
+## dy_mcp — 把「我的数据」接进 Claude Code
+
+`video list` / `video text` / `user favorites` 这三个**只读、只关于你自己**的能力，包成一个 MCP server，让 Claude Code（或 Codex 等）直接当工具调用。不碰写命令，也没有别人的数据可碰。对应 brainstorm 的 D「给 Agent 装上我的抖音记忆」。
+
+### 五个工具
+
+| 工具 | 作用 |
+| --- | --- |
+| `list_my_videos` | 我的作品 + 点赞/评论/分享/收藏（没有播放、完播，接口不给） |
+| `list_favorites` | 我收藏的作品（标题、作者、链接、互动数据） |
+| `get_my_transcript` | 我某条作品的口播文稿；只能查自己 |
+| `search_my_transcripts` | 在我的文稿 / 标题 / 简介里搜关键词，回答「我哪期讲过 X」 |
+| `refresh_my_library` | 重新拉取作品 + 文稿到本地缓存 |
+
+`search_my_transcripts` 第一次会把文稿同步进缓存（`out/mcp/library.json`，已被 `.gitignore` 排除），之后只读缓存，很快。文稿按作品 ID 永久缓存，和 dy_digest 一样同一条不重复请求。
+
+### 接进 Claude Code
+
+仓库根目录已带 [`.mcp.json`](../.mcp.json)（项目级配置）。在本仓库里打开 Claude Code，它会提示批准名为 `douyin-mine` 的 server，批准后即可使用。手动注册也行：
+
+```powershell
+claude mcp add douyin-mine -- python tools/dy_mcp.py
+```
+
+要求：`python` 在 PATH 上、`douyin-open-cli` 已安装并扫码登录（登录态约一天有效，过期时工具会提示重新 `auth login`）。CLI 不在默认位置时，给 `.mcp.json` 的 `args` 加 `"--cli", "C:\\完整路径\\douyin-open-cli.exe"`。
+
+接进去以后，在 Claude Code 里可以直接问：
+
+> 我讲 RAG 那期，最后推荐了哪三个库？
+
+Claude Code 会调 `search_my_transcripts` 从你自己的文稿里找答案——不抓网页、不碰 scope，因为用的是你自己的数据，官方恢复与否都不影响。
+
+### 环境变量 / 参数
+
+- `DY_MCP_STATE`（或 `--state-dir`）：缓存目录，默认 `out/mcp`
+- `DY_MCP_SLEEP`（或 `--sleep`）：两次 CLI 调用的最小间隔，默认 0.5 秒
+- `--cli`：CLI 命令，默认自动查找 `douyin-open-cli`
+
+传输用 MCP 的 stdio（按行分隔的 JSON-RPC 2.0）；stdout 只走协议消息，日志都在 stderr。只用 Python 标准库，复用 dy_digest 的 CLI 封装、翻页和文稿缓存。
 
 ## 测试
 

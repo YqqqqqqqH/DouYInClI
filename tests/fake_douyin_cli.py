@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A stand-in for douyin-open-cli, for offline tests of tools/dy_digest.py and tools/dy_probe.py.
+"""A stand-in for douyin-open-cli, for offline tests of tools/dy_digest.py, dy_probe.py and dy_mcp.py.
 
 Business shapes follow what huashu-douyin-kit observed against the live API:
   {"ok": true, "data": {"err_no": 0, "data": {<business fields>}}}
@@ -144,6 +144,11 @@ def help_text(path, node):
 
 
 def main():
+    # The real CLI (a Go binary) always writes UTF-8; match it so tests don't depend on the
+    # console locale (Windows pipes default to cp936/GBK, which the UTF-8 reader would mangle).
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     args = sys.argv[1:]
     stdin = sys.stdin.read() if "-" in args else None
     log = os.environ.get("FAKE_DY_LOG")
