@@ -115,6 +115,27 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(data["videos"], 4)
         self.assertEqual(data["transcripts_cached"], 3)  # one own work (…003) has no generated transcript
 
+    def _seed_texts(self, mapping):
+        self.server.state.mkdir(parents=True, exist_ok=True)
+        self.server.lib.write_text(json.dumps({"works": [], "texts": mapping, "fetched_at": 0},
+                                              ensure_ascii=False), encoding="utf-8")
+
+    def test_refresh_repulls_a_previously_empty_transcript(self):
+        wid = "7500000000000000001"  # has a transcript in the fake
+        self._seed_texts({wid: {"text": None, "note": "这条作品没有生成文稿"}})
+        self.call("refresh_my_library", limit=10)
+        lib = json.loads(self.server.lib.read_text(encoding="utf-8"))
+        self.assertIn("文稿", lib["texts"][wid]["text"])  # the newly-added transcript is picked up
+
+    def test_plain_search_does_not_repull_a_cached_empty_transcript(self):
+        wid = "7500000000000000001"
+        self._seed_texts({wid: {"text": None, "note": "这条作品没有生成文稿"}})
+        self.call("search_my_transcripts", query="作品")
+        sent = [json.loads(c["stdin"])["item_id"] for c in self.calls("video", "text")]
+        self.assertNotIn(wid, sent)  # a plain search must not hammer the API for it
+        lib = json.loads(self.server.lib.read_text(encoding="utf-8"))
+        self.assertIsNone(lib["texts"][wid]["text"])
+
     def test_auth_required_surfaces_as_login_prompt(self):
         os.environ["FAKE_DY_AUTH_REQUIRED"] = "1"
         err, text = self.call("list_my_videos")

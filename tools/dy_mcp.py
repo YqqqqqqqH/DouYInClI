@@ -104,13 +104,21 @@ class DyMcpServer:
         norm, _ = collect(self.cli, kind, limit, page, None)
         return [public_work(w, kind) for w in norm]
 
-    def _fill_transcripts(self, works: list[dict], texts: dict) -> None:
-        """Fetch missing transcripts for `works`, caching them; stop asking once blocked to own works."""
+    def _fill_transcripts(self, works: list[dict], texts: dict, refetch_empty: bool = False) -> None:
+        """Fetch missing transcripts for `works`, caching them; stop asking once blocked to own works.
+
+        A real transcript, once cached, is never re-fetched. An empty one ("没有生成文稿") is only
+        temporary — Douyin generates transcripts later — so `refetch_empty` (set by refresh_my_library)
+        re-pulls those; a plain search leaves them cached so it never hammers the API.
+        """
         blocked = None
         for w in works:
             wid = w["id"]
-            if wid in texts and not texts[wid].get("transient"):
-                continue
+            cached = texts.get(wid)
+            if cached and cached.get("text"):
+                continue  # real transcript already cached
+            if cached and not cached.get("transient") and not refetch_empty:
+                continue  # cached "no transcript yet"; don't re-pull on a plain search
             if blocked:
                 texts[wid] = {"text": None, "note": blocked, "transient": True}
                 continue
@@ -141,7 +149,7 @@ class DyMcpServer:
             except CliError:
                 if not works:
                     raise  # nothing cached to fall back to
-        self._fill_transcripts(works[:limit], texts)
+        self._fill_transcripts(works[:limit], texts, refetch_empty=force)
         cache["works"], cache["texts"] = works, texts
         self._save(cache)
         return works, texts
