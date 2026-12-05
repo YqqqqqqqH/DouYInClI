@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import sys
@@ -70,19 +72,25 @@ class FakeCliTest(unittest.TestCase):
         self.run_main("mine", "--out", str(out))
         self.assertEqual(len(self.calls("video", "text")), 4)
 
-    def test_favorites_stop_text_after_own_only_error(self):
+    def test_favorites_page_past_filtered_pages_and_stop_text_after_own_only(self):
         out = self.dir / "fav"
-        self.assertEqual(self.run_main("favorites", "--out", str(out)), 0)
-        self.assertEqual(len(self.notes(out)), 5)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(self.run_main("favorites", "--page-size", "2", "--out", str(out)), 0)
+        # page 2 lists ids 3,4 with zero details but HasMore=true: paging must go on to 5,6,7
+        self.assertEqual(len(self.calls("user", "favorites")), 4)
+        ids = sorted(p.stem.split("-")[-1][-1] for p in self.notes(out))
+        self.assertEqual(ids, ["1", "2", "5", "6", "7"])
+        self.assertIn("接口列出 7 个作品 ID，其中 2 个没有返回详情", buf.getvalue())
         self.assertEqual(len(self.calls("video", "text")), 1)  # first rejection stops the rest
-        # file date comes from ItemTimeMap (µs saved time), not the work's create time
+        # no ItemTimeMap in 1.0.12 -> file date falls back to the work's create time
         note = next(out.glob("*-7400000000000000001.md"))
-        saved = datetime.fromtimestamp(BASE_S + 9 * 3600).strftime("%Y-%m-%d")  # local time, like the tool
-        self.assertTrue(note.name.startswith(saved), note.name)
+        created = datetime.fromtimestamp(BASE_S - 90 * 86400).strftime("%Y-%m-%d")
+        self.assertTrue(note.name.startswith(created), note.name)
         body = note.read_text(encoding="utf-8")
-        self.assertIn('author: "作者1"', body)
+        self.assertIn('author: "作者1"', body)  # matched by OpenId, not the first related user
+        self.assertNotIn("合拍的人", body)
         self.assertIn("只能查自己的作品", body)
-        self.assertIn("作品已删除或不可见", next(out.glob("*-7400000000000000004.md")).read_text(encoding="utf-8"))
         self.assertIn("· 作者2", (out / "index.md").read_text(encoding="utf-8"))
         # the policy error is not cached
         cache = json.loads((out / ".cache" / "texts.json").read_text(encoding="utf-8")) if (out / ".cache" / "texts.json").exists() else {}
@@ -107,6 +115,11 @@ class HelperTest(unittest.TestCase):
         w = d.normalize(items[0])
         self.assertEqual(w["id"], "9")
         self.assertEqual(d.headline(w), "hi")
+
+    def test_item_time_map_still_supported(self):
+        it = {"ItemInfo": {"BaseInfo": {"Id": 42, "CreateTime": BASE_S}}}
+        w = d.normalize(it, {"42": (BASE_S + 86400) * 1_000_000}, 1_000_000)
+        self.assertEqual(w["saved"], datetime.fromtimestamp(BASE_S + 86400))
 
     def test_unwrap(self):
         self.assertEqual(d.unwrap({"ok": True, "data": {"err_no": 0, "data": {"A": 1}}}), {"A": 1})

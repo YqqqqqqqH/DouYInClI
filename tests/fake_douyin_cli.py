@@ -3,9 +3,11 @@
 
 Business shapes follow what huashu-douyin-kit observed against the live API:
   {"ok": true, "data": {"err_no": 0, "data": {<business fields>}}}
-  video list     -> AwemeList[ItemInfo{BaseInfo, StatisticsInfo, ShareInfo}], Cursor (ms), HasMore
-  user favorites -> Items[...], ItemTimeMap{id: µs}, Cursor (µs), HasMore, FilterReason on gone items
+  video list     -> ItemIds[], AwemeList[ItemInfo{BaseInfo, StatisticsInfo, ShareInfo}, RelatedUserInfo],
+                    Cursor (ms), HasMore, FilterReason {}; ItemIds can list more works than come with details
+  user favorites -> ItemIds[], Items[...], Cursor (µs), HasMore; a page may have ids but zero details
   video text     -> high_quality_text; in the default profile only for own works (28001007 只能查自己的视频)
+Verified against the live 1.0.12 API on 2026-12-05 (structure only).
 
 Profiles (FAKE_DY_PROFILE):
   rollback (default) — the public 1.0.12 command set after the 2026-12-05 rollback
@@ -46,25 +48,33 @@ WRITES = {"video upload", "video publish", "comment create", "comment reply", "a
           "avatar profile update", "avatar biz activate", "auth logout"}
 
 
-def work(vid, title, created_s, stats, author=None, filtered=None):
-    w = {"ItemInfo": {
-        "BaseInfo": {"Id": vid, "ItemTitle": title, "Desc": f"{title} #AI编程 #ClaudeCode", "CreateTime": created_s},
-        "StatisticsInfo": dict(zip(("DiggCountI64", "CommentCountI64", "ShareCountI64", "CollectCount"), stats)),
-        "ShareInfo": {"Url": f"https://www.iesdouyin.com/share/video/{vid}/"},
-    }}
-    if author:
-        w["RelatedUserInfo"] = {"7001": {"BaseInfo": {"Nickname": author, "OpenUserId": "ou_x"}}}
-    if filtered:
-        w["FilterReason"] = filtered
-    return w
+def work(vid, title, created_s, stats, author="我"):
+    """Shape observed from the live 1.0.12 API (values made up)."""
+    open_id = f"ou-{vid}"
+    return {
+        "ItemInfo": {
+            "BaseInfo": {"Id": vid, "CreateTime": created_s, "GroupId": vid, "OpenUserId": open_id,
+                         "Desc": f"{title} #AI编程 #ClaudeCode", "Caption": f"{title} AI编程", "ItemTitle": title},
+            "MarkerInfo": {"IsCollected": False}, "StatusInfo": {"IsUserDigged": False},
+            "ShareInfo": {"Url": f"https://www.iesdouyin.com/share/video/{vid}/"},
+            "StatisticsInfo": dict(zip(("DiggCountI64", "CommentCountI64", "ShareCountI64", "CollectCount"), stats)),
+        },
+        # several users per item; the author is the one whose OpenId == BaseInfo.OpenUserId
+        "RelatedUserInfo": {
+            f"{vid}.1": {"BaseInfo": {"OpenId": "ou-someone-else", "Nickname": "合拍的人"}},
+            f"{vid}.2": {"BaseInfo": {"OpenId": open_id, "Nickname": author}},
+        },
+    }
 
 
 MINE = [work(7500000000000000000 + i, f"我的作品 {i}", BASE_S - i * 86400, (1000 * i, 50 * i, 20 * i, 400 * i))
-        for i in range(1, 5)]
+        for i in range(1, 6)]
 UNAVAILABLE = {"7500000000000000003"}  # own work without a generated transcript
-FAVS = [work(7400000000000000000 + i, f"收藏视频 {i}", BASE_S - 90 * 86400, (99, 9, 3, 30), author=f"作者{i}",
-             filtered="item deleted" if i == 4 else None) for i in range(1, 6)]
-FAV_TIME_US = {str(7400000000000000000 + i): (BASE_S + 3600 * (10 - i)) * 1_000_000 for i in range(1, 6)}
+FAVS = [work(7400000000000000000 + i, f"收藏视频 {i}", BASE_S - 90 * 86400, (99, 9, 3, 30), author=f"作者{i}")
+        for i in range(1, 8)]
+FAV_TIME_US = {str(7400000000000000000 + i): (BASE_S + 3600 * (10 - i)) * 1_000_000 for i in range(1, 8)}
+# Listed in ItemIds but no details returned (real API does this, FilterReason stays {}).
+HIDDEN = {"7500000000000000005", "7400000000000000003", "7400000000000000004"}
 
 
 def out(obj, code=0):
@@ -90,12 +100,19 @@ def opt(args, name, default=None):
     return args[args.index(name) + 1] if name in args else default
 
 
-def page(rows, when, args):
+def page(rows, when, args, list_key):
     count = int(opt(args, "--count", 20))
     max_time = int(opt(args, "--max-time", 0)) or 1 << 62
     eligible = [r for r in rows if when(r) < max_time]
     batch = eligible[:count]
-    return batch, (when(batch[-1]) if batch else 0), len(eligible) > len(batch)
+    ids = [r["ItemInfo"]["BaseInfo"]["Id"] for r in batch]
+    return ok({
+        "Cursor": when(batch[-1]) if batch else 0,
+        "HasMore": len(eligible) > len(batch),
+        "ItemIds": ids,
+        list_key: [r for r in batch if str(r["ItemInfo"]["BaseInfo"]["Id"]) not in HIDDEN],
+        "FilterReason": {},
+    })
 
 
 def resolve(tokens):
@@ -164,13 +181,9 @@ def main():
     if cmd in OFFLINE:
         out(api_error(28001056, "该能力API已下线"), 1)
     if cmd == "video list":
-        batch, cur, more = page(MINE, lambda w: w["ItemInfo"]["BaseInfo"]["CreateTime"] * 1000, rest)
-        out(ok({"AwemeList": batch, "Cursor": cur, "HasMore": more}))
-    if cmd == "user favorites":
-        batch, cur, more = page(FAVS, lambda w: FAV_TIME_US[str(w["ItemInfo"]["BaseInfo"]["Id"])], rest)
-        ids = {str(w["ItemInfo"]["BaseInfo"]["Id"]) for w in batch}
-        out(ok({"Items": batch, "ItemTimeMap": {k: v for k, v in FAV_TIME_US.items() if k in ids},
-                "Cursor": cur, "HasMore": more}))
+        out(page(MINE, lambda w: w["ItemInfo"]["BaseInfo"]["CreateTime"] * 1000, rest, "AwemeList"))
+    if cmd == "user favorites":  # 1.0.12 returns no ItemTimeMap; only the cursor carries µs time
+        out(page(FAVS, lambda w: FAV_TIME_US[str(w["ItemInfo"]["BaseInfo"]["Id"])], rest, "Items"))
     if cmd in ("video text", "video parse"):
         vid = json.loads(stdin)["item_id"] if stdin else str(opt(rest, "--video-id"))
         if not vid.startswith("75") and PROFILE == "rollback":

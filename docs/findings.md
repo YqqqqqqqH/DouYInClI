@@ -56,22 +56,36 @@
 - 结果过滤后可能少于 Count，不代表没登录，也不代表到底了
 - favorites 的边界开闭在快捷参数表（MinTime 含、MaxTime 不含）和 body 字段表（MaxTime 含、MinTime 不含）里写法相反，以实际返回为准
 
-### 响应结构（社区实测，官方文档未写）
+### 响应结构（2026-12-05 用真实账号核对，官方文档未写）
 
 ```text
-{"ok": true, "data": {"err_no": 0, "err_msg": "", "data": { ...业务字段... }}}
+{"ok": true, "data": {"err_no": 0, "err_msg": "", "log_id": "…", "data": { ...业务字段... }}, "meta": {"schema_version": "…"}}
 
-video list      → AwemeList[], Cursor（毫秒）, HasMore
-user favorites  → Items[], ItemTimeMap{作品ID: 收藏时间（微秒）}, Cursor, HasMore；失效作品带 FilterReason
-每个作品        → ItemInfo.BaseInfo{Id, ItemTitle, Desc, CreateTime（秒）}
+video list      → Cursor（毫秒）, HasMore, ItemIds[], AwemeList[], FilterReason{}
+user favorites  → Cursor（微秒）, HasMore, ItemIds[], Items[], FilterReason{}
+每个作品        → ItemInfo.BaseInfo{Id, CreateTime（秒）, GroupId, OpenUserId, Desc, Caption, ItemTitle}
                   ItemInfo.StatisticsInfo{DiggCountI64, CommentCountI64, ShareCountI64, CollectCount}
-                  ItemInfo.ShareInfo.Url；RelatedUserInfo{…: BaseInfo.Nickname}
-video text      → high_quality_text（字幕 + 画面描述，可能夹带截图链接）；没有生成文稿的作品报 28001007 item_id not available
+                  ItemInfo.ShareInfo.Url；ItemInfo.VideoInfo.Cover；MarkerInfo.IsCollected；StatusInfo.IsUserDigged
+                  RelatedUserInfo{…: BaseInfo{OpenId, Nickname, ShortId, …}}
+video text      → high_quality_text；没有生成文稿报 28001007 item_id not available；他人作品报 28001007 只能查自己的视频
+失败时          → error.code = API_ERROR，error.message 里带 err_no / message / logid，data.err_no / err_msg 同步
 ```
 
+- **`ItemIds` 比详情多**：每页先列出作品 ID，但只给其中一部分的详情，`FilterReason` 却是空的。实测我的作品列出 4 个 ID、只有 2 条详情；收藏的某一页列出 1 个 ID、0 条详情，同时 `HasMore` 仍为 true。翻页循环**不能**把「这页没有新详情」当作结束
+- **收藏没有 `ItemTimeMap`**：社区早期记录的「收藏时间映射」在 1.0.12 的响应里不存在，单条作品拿不到收藏时间，只有每页的 `Cursor` 带微秒时间
+- **`RelatedUserInfo` 可能有多个用户**（如合拍）：作者要按 `RelatedUserInfo[*].BaseInfo.OpenId == BaseInfo.OpenUserId` 匹配，不能取第一个
 - 只有点赞、评论、分享、收藏四项互动，**没有播放、完播、涨粉**
-- `video list` 返回的作品可能少于主页显示的数量（社区观察：多是小作品或隐藏作品）
-- 文稿不是每条都有：自己最近 7 条里约 4 条有，当天刚发的视频多数还没生成
+- 文稿不是每条都有：社区观察是自己最近 7 条里约 4 条有，当天刚发的视频多数还没生成；本仓库作者的 2 条作品都没有文稿
+
+### 真实账号探针基线（2026-12-05，CLI 1.0.12）
+
+| 能力 | 状态 |
+| --- | --- |
+| 我的作品列表 `video list` | ✅ 可用 |
+| 我的收藏列表 `user favorites` | ✅ 可用 |
+| 自己作品的文稿 `video text` | ✅ 接口可用（这条作品没有文稿） |
+| 他人作品的文稿 `video text` | 🔒 只能查自己的视频 |
+| 其余 19 项（搜索、评论、历史、点赞、关注、资料、分身、投稿等） | ➖ 命令不存在 |
 
 ## 5. 认证与存储
 

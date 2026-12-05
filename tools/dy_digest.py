@@ -131,13 +131,14 @@ def normalize(it: dict, time_map: dict | None = None, unit: int = 1) -> dict:
         vid = find_key(it, ID_KEYS)
     vid = str(vid) if vid is not None else None
 
+    # RelatedUserInfo can hold several users; the author is the one whose OpenId is BaseInfo.OpenUserId.
     author = None
     related = it.get("RelatedUserInfo")
     if isinstance(related, dict):
-        for u in related.values():
-            if isinstance(u, dict):
-                author = (u.get("BaseInfo") or u).get("Nickname")
-                break
+        users = [u.get("BaseInfo") or u for u in related.values() if isinstance(u, dict)]
+        owner = base.get("OpenUserId")
+        pick = next((u for u in users if owner and u.get("OpenId") == owner), users[0] if users else None)
+        author = pick.get("Nickname") if pick else None
     author = author or find_key(it, AUTHOR_KEYS)
 
     saved = None
@@ -244,15 +245,23 @@ class DouyinCli:
 
 # ---------------------------------------------------------------- pipeline
 
-def collect(cli: DouyinCli, kind: str, limit: int, page_size: int, raw_dir: Path | None) -> list[dict]:
+def collect(cli: DouyinCli, kind: str, limit: int, page_size: int, raw_dir: Path | None,
+            max_pages: int = 50) -> tuple[list[dict], int]:
+    """Return (works, number of work ids the server listed).
+
+    The server lists ids in ItemIds but returns details for only some of them (the rest are
+    filtered, FilterReason often empty). A page can have ids and zero details while HasMore is
+    true, so paging continues as long as the page listed ids and the cursor moves back in time.
+    """
     _, list_key, map_key, unit, _ = KINDS[kind]
     works: list[dict] = []
     seen: set[str] = set()
+    ids_listed = 0
     cursor: int | None = None
     page = 0
-    while len(works) < limit:
+    while len(works) < limit and page < max_pages:
         page += 1
-        resp = cli.list_page(kind, min(page_size, limit - len(works)), cursor)
+        resp = cli.list_page(kind, page_size, cursor)
         if raw_dir is not None:
             raw_dir.mkdir(parents=True, exist_ok=True)
             (raw_dir / f"{kind}-page-{page:03d}.json").write_text(
@@ -271,14 +280,16 @@ def collect(cli: DouyinCli, kind: str, limit: int, page_size: int, raw_dir: Path
                 seen.add(w["id"])
                 works.append(w)
                 new += 1
+        page_ids = biz.get("ItemIds") if isinstance(biz.get("ItemIds"), list) else []
+        ids_listed += len(page_ids) or len(batch)
         has_more = biz.get("HasMore", find_key(biz, ("has_more", "hasmore")))
         next_cursor = _int(biz.get("Cursor", find_key(biz, ("cursor", "max_cursor", "next_cursor"))))
-        if new == 0 or has_more in (False, 0, "false") or not next_cursor:
+        if not (page_ids or new) or has_more in (False, 0, "false") or not next_cursor:
             break
         if cursor is not None and next_cursor >= cursor:  # cursor must move back in time
             break
         cursor = next_cursor
-    return works[:limit]
+    return works[:limit], ids_listed
 
 
 def _slug(s: str) -> str:
@@ -348,8 +359,11 @@ def render_index(kind: str, rows: list[tuple[str, dict, bool]]) -> str:
 def build(cli: DouyinCli, kind: str, out: Path, limit: int, page_size: int,
           raw_only: bool, no_text: bool, log=print) -> dict:
     out.mkdir(parents=True, exist_ok=True)
-    works = collect(cli, kind, limit, page_size, out / "raw")
-    log(f"{KINDS[kind][4]}：取到 {len(works)} 条")
+    works, ids_listed = collect(cli, kind, limit, page_size, out / "raw")
+    hidden = ids_listed - len(works)
+    log(f"{KINDS[kind][4]}：取到 {len(works)} 条" + (
+        f"（接口列出 {ids_listed} 个作品 ID，其中 {hidden} 个没有返回详情，多为服务端过滤）"
+        if hidden > 0 and len(works) < limit else ""))
     if raw_only:
         log(f"原始 JSON 已写入 {out / 'raw'}")
         return {"items": len(works), "notes": 0}

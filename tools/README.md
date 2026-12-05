@@ -58,17 +58,15 @@ python tools/dy_probe.py --state-dir probe-log # 换个目录
 
 ### 每天自动跑
 
-Windows 任务计划（以当前用户身份运行，才能读到 DPAPI 里的登录态）：
+Windows 用 [`run_probe.cmd`](run_probe.cmd)：它切到仓库根目录运行探针，输出追加到 `out\probe\run.log`，**有变化时自动打开 `latest.md`**。用任务计划每天调用它（以当前用户身份运行，才能读到 DPAPI 里的登录态）：
 
 ```powershell
-schtasks /Create /SC DAILY /ST 09:30 /TN "douyin-cli-probe" /TR "cmd /c cd /d C:\path\to\DouYInClI && python tools\dy_probe.py"
+schtasks /Create /SC DAILY /ST 09:30 /TN "douyin-cli-probe" /TR "C:\path\to\DouYInClI\tools\run_probe.cmd"
 ```
 
-有变化时打开报告：
-
-```powershell
-python tools\dy_probe.py; if ($LASTEXITCODE -eq 3) { Invoke-Item out\probe\latest.md }
-```
+- 默认用 PATH 里的 `python`；要指定解释器，设环境变量 `DY_PYTHON`
+- 「只在用户登录时运行」：运行时会闪一下命令行窗口
+- 查看 / 立即运行 / 删除：`schtasks /Query /TN douyin-cli-probe`、`schtasks /Run /TN douyin-cli-probe`、`schtasks /Delete /TN douyin-cli-probe /F`
 
 macOS / Linux 用 cron：`30 9 * * * cd ~/DouYInClI && python3 tools/dy_probe.py`
 
@@ -98,7 +96,8 @@ python tools/dy_digest.py mine --limit 10 --raw-only --out out/probe-raw
 ### 行为
 
 - 列表按时间游标串行翻页：mine 用**毫秒**，favorites 用**微秒**；游标不再往前推进时停止
-- 笔记文件名的日期：作品用发布日期，收藏用**收藏日期**（`ItemTimeMap`）
+- 笔记文件名的日期：发布日期；如果接口给出单条收藏时间（`ItemTimeMap`，1.0.12 没有），收藏改用收藏日期
+- 翻页不会因为「某页没有详情」而停：只要这页列出了 ID、`HasMore` 为 true 且游标在往前走，就继续翻；最多 50 页
 - 每条作品调用一次 `video text --data -`，作品 ID 通过 stdin 以字符串 JSON 传入，避免整数精度丢失和 PowerShell 引号问题
 - 文稿缓存在 `<out>/.cache/texts.json`，重复运行不会再请求同一作品
 - 某条作品没有生成文稿（`28001007 item_id not available`）时照样写笔记并标注，不重试
@@ -108,7 +107,9 @@ python tools/dy_digest.py mine --limit 10 --raw-only --out out/probe-raw
 
 ### 已知限制
 
-- 响应结构按 [huashu-douyin-kit](https://github.com/alchaincyf/huashu-douyin-kit) 对真实接口的实测编写（`AwemeList` / `Items` / `ItemInfo.BaseInfo` / `StatisticsInfo`），结构变了会退回到按常见键名查找。本仓库作者还没有用真实账号跑过，第一次请先 `--raw-only` 核对
+- 2026-12-05 已用真实账号（CLI 1.0.12）核对过结构：标题、作者、时间、链接、四项互动全部能取到。结构变了会退回到按常见键名查找；以后升级 CLI 时可以先 `--raw-only` 核对
+- 服务端会列出作品 ID 却不给其中一部分的详情，所以「取到的条数」常比请求的少，日志会说明被过滤了几个
+- 1.0.12 的收藏接口没有单条收藏时间，收藏笔记的文件名日期用的是作品发布日期
 - 没有播放量和完播率，接口本身不提供
 - 输出目录里是你的个人数据，`.gitignore` 已排除 `out/` 和 `notes/`，不要提交
 
