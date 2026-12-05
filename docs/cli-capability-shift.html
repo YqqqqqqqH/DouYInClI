@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>抖音CLI能力变化</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&family=Noto+Sans+SC:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an analyst's report on a product recall, dense and ordered
+   IDEA a medicine box label after a recall: what is still in the box, what was taken out, in what order
+   PICTURE the 24-capability x 5-version status matrix, colours draining left to right, notes beside each family
+   COLOUR white ground, black ink, emerald = still works, pale pink = taken back, magenta stripes = dead but still listed
+   TYPE Schibsted Grotesk 800 + Noto Sans SC for Chinese
+   LAYOUT laptop: finding + bar across the top, matrix full width with a notes column; phone: stacked, notes under each family */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#04140d);--ink:light-dark(#0b0b0b,#e8f3ed);--mut:light-dark(#575d59,#9db4a8);--hair:light-dark(#e2e4e3,#183428);--panel:light-dark(#f4f6f5,#08201a);--em:light-dark(#00a86b,#22c07f);--emt:light-dark(#e2f6ec,#0c2c20);--pk:light-dark(#ffd6e0,#3d1824);--pkb:light-dark(#e08aa2,#93465c);--mg:light-dark(#e0115f,#ff4f86);--mg2:light-dark(#f7b3c9,#7a2443)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Schibsted Grotesk","Noto Sans SC",system-ui,"PingFang SC","Microsoft YaHei",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-weight:800;letter-spacing:-.02em;line-height:1.1;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,4.4vw,50px)}
+h2{font-size:clamp(24px,2.8vw,32px);margin-bottom:10px}
+h3{font-size:20px}
+p{margin:0 0 12px}
+code{font:13px/1.4 ui-monospace,"Cascadia Mono",Consolas,monospace;overflow-wrap:anywhere}
+.mut{color:var(--mut)}
+.lede{font-size:17px;max-width:62ch;margin-top:18px}
+.top{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px 56px;align-items:end}
+.seg{display:flex;gap:2px;height:64px;margin:10px 0 8px}
+.seg div{display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;white-space:nowrap;border-radius:3px}
+.seg .k{flex:3;background:var(--em);color:#fff}
+.seg .o{flex:1;background:linear-gradient(135deg,var(--em) 0 50%,transparent 50%);box-shadow:inset 0 0 0 2px var(--em)}
+.seg .c2{flex:8;background:var(--pk)}
+.seg .c1{flex:12;background:var(--pk);box-shadow:inset 0 0 0 1.5px var(--pkb)}
+.keys{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px}
+.keys span{display:inline-flex;align-items:center;gap:7px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:22px;border-top:2px solid var(--ink);padding-top:14px}
+.figs b{display:block;font-size:clamp(24px,3vw,32px);font-weight:800;line-height:1.1;white-space:nowrap}
+.figs span{font-size:14px;color:var(--mut)}
+nav.scroll{display:flex;gap:6px;margin-top:26px;overflow-x:auto}
+nav a{flex:none;color:var(--ink);text-decoration:none;font-size:14px;padding:10px 14px;border:1px solid var(--hair);border-radius:999px;min-height:44px;display:inline-flex;align-items:center}
+nav a:hover,nav a:focus-visible{border-color:var(--ink);outline:none}
+.legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;margin:6px 0 18px}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.c{height:16px;border-radius:3px;position:relative;cursor:default}
+.sw{width:22px;height:14px;flex:none}
+.L{background:var(--em)}
+.O{background:linear-gradient(135deg,var(--em) 0 50%,transparent 50%);box-shadow:inset 0 0 0 1.5px var(--em)}
+.X{background:repeating-linear-gradient(-45deg,var(--mg) 0 3px,var(--mg2) 3px 6px)}
+.M{background:var(--pk);box-shadow:inset 0 0 0 1px var(--pkb)}
+.c.n::after{content:"";position:absolute;top:-3px;right:-3px;width:8px;height:8px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 2px var(--bg)}
+.mx{--g:minmax(10em,1.15fr) repeat(5,minmax(40px,78px)) minmax(0,1.7fr);display:grid;grid-template-columns:var(--g);column-gap:6px;align-items:center}
+.hd{position:sticky;top:0;background:var(--bg);z-index:2;padding:8px 0 6px;border-bottom:2px solid var(--ink)}
+.sh{font-size:13px;line-height:1.3}
+.sh b{display:block;font-size:15px}
+.sh .sm{display:none}
+.nh{font-size:13px;color:var(--mut);padding-left:22px}
+.ct{padding:10px 0;border-bottom:1px solid var(--hair)}
+.ct .lb{font-size:14px;color:var(--mut)}
+.cn{font-size:28px;font-weight:800;line-height:1}
+.fam{padding:12px 0 14px;border-bottom:1px solid var(--hair);row-gap:2px}
+.fh{grid-column:1/7;font-weight:800;font-size:16px;padding-bottom:4px}
+.fh span{font-weight:400;color:var(--mut);font-size:14px;margin-left:8px}
+.lb{font-size:15px;line-height:1.25;padding:3px 0;display:flex;flex-wrap:wrap;gap:0 8px;align-items:baseline}
+.lb code{color:var(--mut)}
+.fn{grid-column:7;grid-row:1/span var(--sp);align-self:start;margin:0;padding-left:22px;border-left:1px solid var(--hair);font-size:15px}
+#tip{position:fixed;z-index:9;max-width:300px;padding:8px 10px;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.45;border-radius:4px;pointer-events:none}
+details{margin-top:18px}
+summary{cursor:pointer;font-size:15px;min-height:44px;display:flex;align-items:center}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--hair);vertical-align:top}
+th{font-size:13px;color:var(--mut);font-weight:600}
+.map{display:grid;grid-template-columns:8.5em repeat(3,minmax(0,1fr));gap:4px;margin-top:20px}
+.ch,.rh{font-size:14px;font-weight:600;padding:8px 4px}
+.rh{align-self:center}
+.cell{background:var(--panel);padding:12px;display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start;min-height:72px;border-radius:4px}
+.cell.keep{box-shadow:inset 0 0 0 2px var(--em)}
+.cell.wide{grid-column:2/span 3}
+.cell .none{font-size:14px;color:var(--mut)}
+.chip{display:inline-flex;gap:6px;align-items:baseline;padding:4px 9px;border-radius:4px;font-size:14px;background:var(--pk);white-space:nowrap}
+.chip small{font-size:13px;color:var(--mut)}
+.chip.k{background:var(--emt);box-shadow:inset 0 0 0 1.5px var(--em)}
+.chip.o{background:transparent;box-shadow:inset 0 0 0 1.5px var(--em);outline:1px dashed var(--em);outline-offset:-5px}
+.aside{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px 48px;margin-top:22px}
+.why{display:grid;grid-template-columns:minmax(12em,1fr) minmax(0,2.5fr);gap:8px 44px;padding:22px 0;border-top:1px solid var(--hair)}
+.why .meta{font-size:14px;color:var(--mut);margin-top:8px}
+.why ul{margin:6px 0 0;padding-left:1.2em;font-size:15px}
+.why li{margin-bottom:4px}
+.sig{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px 32px;margin-top:16px}
+.sig b{display:block;font-size:16px;margin-bottom:4px}
+.sig p{font-size:15px}
+.pink{background:var(--pk)}
+.pink th,.pink td{border-color:color-mix(in srgb,var(--pkb) 45%,transparent)}
+.pb{display:flex;align-items:center;gap:10px;min-width:150px}
+.pb div{flex:1;height:14px;background:color-mix(in srgb,var(--bg) 55%,transparent);border-radius:3px}
+.pb i{display:block;height:100%;background:var(--em);border-radius:3px}
+.pb span{font-weight:800;white-space:nowrap;width:3em;text-align:right;font-variant-numeric:tabular-nums}
+.pre{margin-top:18px}
+.pr{display:grid;grid-template-columns:11em minmax(0,1fr) 4.5em minmax(0,13em);gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid color-mix(in srgb,var(--pkb) 45%,transparent);font-size:15px}
+.trk{position:relative;height:22px}
+.trk::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px solid var(--pkb)}
+.trk i{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--mut)}
+.trk i.me{width:18px;height:18px;margin:-9px 0 0 -9px;background:var(--ink)}
+.tk{position:absolute;top:0;font-size:13px;color:var(--mut);transform:translateX(-50%);white-space:nowrap}
+.pr .d{font-weight:800;white-space:nowrap}
+.todo{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 32px;margin-top:16px}
+.todo p{font-size:15px}
+footer{background:#0b0b0b;color:#e8ece9;font-size:14px}
+footer a{color:#9ff0c9}
+footer li{margin-bottom:6px}
+#pred th:first-child{width:38%}#pred th:nth-child(2){width:24%}
+@media(max-width:1000px){.sig{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:860px){.top,.aside{grid-template-columns:minmax(0,1fr)}.why{grid-template-columns:minmax(0,1fr)}.todo{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){.mx{--g:minmax(6.6em,1fr) repeat(5,minmax(30px,1fr))}.nh{display:none}.fn{grid-column:1/-1;grid-row:auto;border-left:0;padding:8px 0 0;font-size:14px;color:var(--mut)}.sh .lg,.sh b{display:none}.sh .sm{display:block;text-align:center;font-weight:600}.cn{font-size:20px;text-align:center}.lb code{display:none}.map{grid-template-columns:minmax(0,1fr)}.ch,.rh{display:none}.cell.wide{grid-column:auto}.cell::before{content:attr(data-l);display:block;width:100%;font-size:13px;font-weight:600}.pr{grid-template-columns:minmax(0,1fr) 4.5em}.pr .trk{grid-column:1/-1;grid-row:2}.pr .out{grid-column:1/-1;color:var(--mut);font-size:14px}.figs{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(max-width:600px){.sig{grid-template-columns:minmax(0,1fr)}#pred th{width:auto}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--hair)}.stack td{display:grid;grid-template-columns:3.2em minmax(0,1fr);gap:10px;border:0;text-align:left}.stack td::before{content:attr(data-l);color:var(--mut)}}
+</style>
+</head>
+<body>
+<header class="band">
+ <div class="wrap">
+  <div class="top">
+   <div>
+    <h1>抖音 CLI 一天之内收回 20 项能力，只剩「你自己的数据」</h1>
+    <p class="lede">12-04 的实验版 0.0.39 有 24 项能力，扫一次码就授予 23 个 scope。到 12-05 的 1.0.12，只剩作品列表、自己作品的文稿、收藏列表，外加一个只能查自己作品的文稿接口。砍的顺序几乎就是风险的顺序：先砍替你发布、替你说话和公域搜索，再砍你的行为轨迹，最后把残骸从客户端删干净。</p>
+   </div>
+   <div>
+    <h3>24 项能力的去向（截至 12-05 19:40）</h3>
+    <div class="seg" role="img" aria-label="24 项能力：3 项可用，1 项只能查自己，第二刀删 8 项，第一刀删 12 项">
+     <div class="k">3</div><div class="o"></div><div class="c2">第二刀 8</div><div class="c1">第一刀 12</div>
+    </div>
+    <div class="keys"><span><i class="sw L"></i>3 项照常可用</span><span><i class="sw O"></i>1 项只能查自己</span><span><i class="sw M"></i>20 项已收回</span></div>
+    <div class="figs">
+     <div><b>23 个</b><span>0.0.39 一次扫码授予的 scope</span></div>
+     <div><b>02:30</b><span>1.0.11 静默自动升级的时刻</span></div>
+     <div><b>3 个</b><span>1.0.12 二进制里剩下的业务接口</span></div>
+    </div>
+   </div>
+  </div>
+  <nav class="scroll" aria-label="章节"><a href="#matrix">逐项状态</a><a href="#line">生死线</a><a href="#why">为什么砍</a><a href="#next">接下来</a><a href="#src">来源与口径</a></nav>
+ </div>
+</header>
+
+<section class="band" id="matrix">
+ <div class="wrap">
+  <h2>逐项看：先砍替你行动的，再砍你的行为轨迹</h2>
+  <p class="mut">按本仓库能力探针跟踪的 24 项能力计。悬停或点按格子看错误码和证据；带黑点的格子有补充说明。</p>
+  <div class="legend"><span><i class="sw L"></i>可用</span><span><i class="sw O"></i>只能查自己</span><span><i class="sw X"></i>服务端下线，命令还在</span><span><i class="sw M"></i>命令已从客户端删除</span></div>
+  <div id="mx"></div>
+  <details><summary>表格视图</summary><div class="scroll" id="tbl"></div></details>
+ </div>
+</section>
+
+<section class="band" id="line" style="padding-top:0">
+ <div class="wrap">
+  <h2>活下来的只有一类：只读，而且只关于你自己</h2>
+  <p class="mut" style="max-width:70ch">把 24 项能力按「数据是谁的」和「CLI 替你做什么」两条轴摆开，保留下来的全部落在左上角。唯一的例外是收藏：它在「行为」一列里活了下来。</p>
+  <div class="map" id="map"></div>
+  <div class="aside">
+   <p><b>收藏为什么能留，点赞和历史不能？</b> 收藏是你主动整理的清单，接近「稍后再看」的知识管理；点赞、观看历史、搜索历史是被动留下的行为轨迹，能拼出推荐画像。留下的两个列表接口都在 <code>doubao/</code> 路径下，豆包本来就在用。</p>
+   <p><b>他人文稿为什么是「限自己」而不是删除？</b> 命令和接口都还在，服务端改为返回 <code>28001007 只能查自己的视频</code>。说明问题出在内容归属上，文稿能力本身没问题：你的口播稿可以给你，别人的不行。</p>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="why" style="padding-top:0">
+ <div class="wrap">
+  <h2>砍的顺序就是风险的顺序</h2>
+  <p class="mut" style="max-width:70ch">官方没有解释过原因。下面是按时间顺序和证据做的推断，每条标了把握程度。</p>
+  <div id="whys"></div>
+  <h3 style="margin-top:30px">这是止血，不是暂停</h3>
+  <div class="sig" id="sig"></div>
+ </div>
+</section>
+
+<section class="band pink" id="next">
+ <div class="wrap">
+  <h2>接下来：你自己的数据会慢慢加回来，公域能力不会回到免费 CLI</h2>
+  <p style="max-width:72ch">留下来的三件都是只读、只关于你自己的数据，这条线很可能会保住，只在线内慢慢加。写操作如果回来，会加上人工确认。搜索、他人文稿、行为数据，参照其他平台的先例，回来也多半走付费、企业资质，或者只留给自家豆包。</p>
+  <div class="scroll"><table class="stack" id="pred"><thead><tr><th>走向</th><th>12 个月内的可能性</th><th>先兆信号（探针能看到）</th></tr></thead><tbody></tbody></table></div>
+  <p class="mut" style="font-size:14px;margin-top:8px">可能性是作者的判断，不是统计结果；各行互不排斥，加起来不等于 100%。</p>
+  <h3 style="margin-top:34px">别家用了 5 到 16 年才收紧，抖音用了 1 天</h3>
+  <p class="mut" style="font-size:15px">从开放到收紧所用的时间，对数刻度。几家的终点很像：自己的数据照给，别人的数据收费或只给合作方。</p>
+  <div class="pre" id="pre"></div>
+  <h3 style="margin-top:34px">对开发者意味着什么</h3>
+  <div class="todo">
+   <p><b>只在「自己的数据」上建东西。</b>作品复盘、口播稿档案、每日互动快照、把自己的文稿做成 Agent 记忆，这些用的都是保留下来的接口，最稳。</p>
+   <p><b>补位方案随时会断。</b>网页接口不受开放接口使用说明保护，实测约 6 次搜索就被限流；拿来做个人分析可以，别当产品的地基。</p>
+   <p><b>每天跑一次探针。</b><code>python tools/dy_probe.py</code> 会读帮助树、试每个读能力，有变化时退出码为 3 并写进 CHANGELOG。能力恢复时，最早知道的人最先用上。</p>
+  </div>
+ </div>
+</section>
+
+<footer class="band" id="src">
+ <div class="wrap">
+  <h3 style="margin-bottom:12px">来源与口径</h3>
+  <ul>
+   <li>本仓库 <code>tools/dy_probe.py</code> 用真实账号实测，2026-12-05 19:40，CLI 1.0.12（<code>out/probe/latest.json</code>）。</li>
+   <li>本仓库对 1.0.12 二进制的字符串扫描，以及包内 Skill 文档（<code>docs/findings.md</code>）。</li>
+   <li><a href="https://github.com/alchaincyf/huashu-douyin-kit">huashu-douyin-kit</a> 的 <code>experience/经验.md</code>：作者 12-04 至 12-05 逐版本实测，包括错误码和 02:30 自动升级。</li>
+   <li>花叔 12-04 的实测帖（能力收回之前），文稿 2.3 万字等数字来自该帖。</li>
+  </ul>
+  <p style="margin-top:14px">口径：1.0.10 一列里，读评论、他人文稿、作品详情和行为数据没有单独记录，按「命令仍在、未见报错」画为可用；12-05 凌晨 0.0.39 一列除回评论外沿用 12-04 的实测。AI 分身的写命令从未调用，1.0.10、1.0.11 的状态按同组读命令推定。评论历史只出现在本仓库探针的已知清单里。除 02:30 外，各版本时刻是大致时间。原因与预测是推断，不是官方说法。</p>
+ </div>
+</footer>
+<div id="tip" hidden></div>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const ST={L:'可用',O:'只能查自己',X:'服务端下线（命令还在）',M:'命令已删除'};
+const SG=[['12-04 晚','0.0.39','12-04','实验版，能力全开'],['12-05 凌晨','0.0.39','凌晨','回评论开始报 28001056'],['12-05 凌晨','1.0.10','1.0.10','self update 后删掉写操作和搜索'],['约 02:30','1.0.11','1.0.11','静默自动升级，删掉行为数据'],['19:40 实测','1.0.12','1.0.12','本仓库探针实测']];
+const F=[
+ {n:'我的作品与收藏',note:'全程可用。都是你自己的、只读的数据；两个列表接口在 doubao/ 路径下。',r:[
+  ['作品列表','video list','LLLLL',{4:'带点赞、评论、分享、收藏四项互动，没有播放和完播'}],
+  ['自己作品的文稿','video text','LLLLL',{4:'接口可用；没生成文稿的作品报 28001007 item_id not available'}],
+  ['收藏列表','user favorites','LLLLL',{4:'分页游标是微秒，作品列表是毫秒'}]]},
+ {n:'他人与公域内容',note:'第一刀砍搜索，第二刀砍评论和作品详情；他人文稿没删命令，改由服务端拒绝。边界划在「谁的内容」上。',r:[
+  ['他人作品的文稿','video text','LLLOO',{0:'任意公开视频都能拿整条文稿，47 分钟教程约 2.3 万字',3:'28001007 只能查自己的视频（服务端判断，命令还在）'}],
+  ['作品详情','video get','LLLMM'],
+  ['读评论','comment list','LLLMM',{0:'任意公开视频的评论，带原文和点赞数'}],
+  ['搜索视频','search video','LLMMM',{0:'可限 1/7/180 天、按赞排序，结果多半直接带文稿'}],
+  ['搜索用户','search users','LLMMM']]},
+ {n:'我的行为与关系',note:'凌晨 02:30 的静默升级里整组删除。0.0.39 的搜索历史本来就只给密文。',r:[
+  ['观看历史','history video','LLLMM',{0:'约 30 天，精确到秒，带是否点赞、收藏'}],
+  ['搜索历史','history search','LLLMM',{0:'只返回 encrypted_query，看不到搜索词'}],
+  ['评论历史','history comment','LLLMM'],
+  ['我的点赞','user likes','LLLMM'],
+  ['我的关注','user following','LLLMM'],
+  ['我的资料','user profile','LLLMM']]},
+ {n:'替我发布与互动',note:'最早出事：12-05 凌晨回评论先报 28001056，1.0.10 整组删除。',r:[
+  ['上传视频','video upload','LLMMM',{0:'上传超时写死 120 秒，40 MB 视频传不完'}],
+  ['投稿','video publish','LLMMM'],
+  ['发评论','comment create','LLMMM'],
+  ['回评论','comment reply','LXMMM',{1:'第一个报 28001056 该能力API已下线 的能力'}]]},
+ {n:'AI 分身',note:'1.0.10 起服务端全部返回 28001056，命令又留了两个版本，1.0.12 才从客户端删掉。',r:[
+  ['分身人设','avatar profile get','LLXXM',{2:'28001056 该能力API已下线'}],
+  ['分身场景','avatar biz list','LLXXM',{2:'28001056 该能力API已下线'}],
+  ['高代码分身','high-code-avatar get','LLXXM',{2:'28001056 该能力API已下线'}],
+  ['创建分身','avatar create','LLXXM',{0:'先要同意《AI分身生成服务协议》（40005）',2:'写命令未调用，按同组读命令推定'}],
+  ['修改人设','avatar profile update','LLXXM',{0:'回读要 10 到 15 分钟才变，疑似审核',2:'写命令未调用，按同组读命令推定'}],
+  ['开通场景','avatar biz activate','LLXXM',{0:'开通评论场景后只回新评论，旧评论不回',2:'写命令未调用，按同组读命令推定'}]]}
+];
+const rows=F.flatMap(f=>f.r);
+const cnt=SG.map((_,i)=>rows.filter(r=>'LO'.includes(r[2][i])).length);
+const tip=(r,i)=>`${r[0]}（${r[1]}）｜${SG[i][1]}，${SG[i][0]}：${ST[r[2][i]]}${r[3]&&r[3][i]?'。'+r[3][i]:''}`;
+document.getElementById('mx').innerHTML=
+ `<div class="mx hd"><div></div>${SG.map(s=>`<div class="sh" title="${esc(s[3])}"><b>${s[1]}</b><span class="lg">${s[0]}</span><span class="sm">${s[2]}</span></div>`).join('')}<div class="nh">怎么砍的</div></div>`+
+ `<div class="mx ct"><div class="lb">还能用的能力</div>${cnt.map(c=>`<div class="cn">${c}</div>`).join('')}<div></div></div>`+
+ F.map(f=>`<div class="mx fam"><div class="fh">${f.n}<span>${f.r.length} 项</span></div>${f.r.map(r=>`<div class="lb"><span>${r[0]}</span><code>${r[1]}</code></div>${[...r[2]].map((s,i)=>`<div class="c ${s}${r[3]&&r[3][i]?' n':''}" tabindex="0" aria-label="${esc(tip(r,i))}" data-t="${esc(tip(r,i))}"></div>`).join('')}`).join('')}<p class="fn" style="--sp:${f.r.length+1}">${f.note}</p></div>`).join('');
+document.getElementById('tbl').innerHTML=`<table><thead><tr><th>能力</th><th>命令</th>${SG.map(s=>`<th>${s[1]}<br>${s[0]}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr><td>${r[0]}</td><td><code>${r[1]}</code></td>${[...r[2]].map(s=>`<td>${ST[s]}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+
+const T={k:'保留',o:'限自己',1:'第一刀',2:'第二刀'};
+const chips=a=>a.length?a.map(([n,k])=>`<span class="chip ${'ko'.includes(k)?k:''}">${n}<small>${T[k]}</small></span>`).join(''):'<span class="none">没有这类命令</span>';
+const MR=['读：给我看','写：替我发','扮演：替我说话'],MC=['我的作品','我的行为与关系','他人与公域'];
+const MD=[
+ [[['作品列表','k'],['自己作品的文稿','k']],[['收藏列表','k'],['观看历史','2'],['搜索历史','2'],['评论历史','2'],['我的点赞','2'],['我的关注','2'],['我的资料','2']],[['他人作品的文稿','o'],['作品详情','2'],['读评论','2'],['搜索视频','1'],['搜索用户','1']]],
+ [[['上传视频','1'],['投稿','1']],[],[['发评论','1'],['回评论','1']]]
+];
+const AV=[['分身人设','1'],['分身场景','1'],['高代码分身','1'],['创建分身','1'],['修改人设','1'],['开通场景','1']];
+document.getElementById('map').innerHTML=`<div></div>${MC.map(c=>`<div class="ch">${c}</div>`).join('')}`+
+ MD.map((row,ri)=>`<div class="rh">${MR[ri]}</div>${row.map((c,ci)=>`<div class="cell${ri===0&&ci===0?' keep':''}" data-l="${MR[ri]} × ${MC[ci]}">${chips(c)}</div>`).join('')}`).join('')+
+ `<div class="rh">${MR[2]}</div><div class="cell wide" data-l="${MR[2]}（AI 分身）">${chips(AV)}</div>`;
+
+const W=[
+ ['替我发布与互动','第一刀：12-05 凌晨，1.0.10 删除','高','自动化写入最容易变成刷量、营销号批量发布和刷评。AI 生成的内容按规定要标识，从命令行直接发布，绕开了 App 里的发布流程。',['回评论是第一个报 28001056 的能力，写操作整组在 1.0.10 被删','《抖音CLI开放接口使用说明》明令禁止批量营销、刷量刷评、冒充他人','写请求常报 WRITE_OUTCOME_UNKNOWN 和 502：服务端成功了客户端却不确定，工程上也没准备好']],
+ ['AI 分身','第一刀关服务端，第三刀（1.0.12）删客户端','中高','分身以真人的身份在评论、私信、群聊里说话，还能录音色，属于深度合成：要显著标识，也要本人同意。第三方 Agent 高频改人设，会给审核链路加压。',['创建前必须先同意《AI分身生成服务协议》（40005）','改人设后回读要 10 到 15 分钟才生效，像是在过审','1.0.10 起分身读接口全部返回 28001056，1.0.12 从二进制里删除']],
+ ['搜索与他人内容','第一刀砍搜索，第二刀砍评论、详情，他人文稿限自己','高','搜索加任意视频的整条文稿，等于把平台上审核过的公域内容变成可批量导出的文本，可以直接喂给第三方 AI 或拿去洗稿。文稿归创作者，不归调用者。',['花叔 12-04 实测：一条 47 分钟的教程能拿回约 2.3 万字。帖子当天传开，次日凌晨开始收','他人文稿没有删命令，而是服务端改为「只能查自己的视频」：边界划在内容归属上','搜索是公域内容的入口，所以和写操作一起排在第一刀']],
+ ['我的行为与关系','第二刀：约 02:30，1.0.11 静默升级','中高','精确到秒的观看历史、点赞、关注都是高敏感的个人信息。0.0.39 一次扫码默认授予全部 23 个 scope，本机多个 Agent 共用一份登录态，数据随后进入第三方模型的上下文，很难说符合「最小必要」和单独同意的要求。',['0.0.39 的搜索历史只返回 encrypted_query：平台自己都没给明文','整组在凌晨的静默升级里一起删除，没有提示','花叔的「照妖镜」玩法用观看历史和点赞拼出「抖音眼里的你」，这正是行为数据的敏感之处']],
+ ['留下来的三件','全程可用','高（已实测）','自己的作品、自己作品的文稿、自己的收藏，都是只读、只关于你本人的数据，对应个人信息的可携带权（《个人信息保护法》第 45 条），也是创作者复盘真正需要的。',['1.0.12 二进制里只剩 publish_list、collect_list、high_quality_text 三个业务接口','两个列表接口在 doubao/ 路径下，和豆包里的抖音能力是同一套','只有四项互动，没有播放、完播、涨粉：连自己的数据也只给了最基础的一层']]
+];
+document.getElementById('whys').innerHTML=W.map(w=>`<article class="why"><div><h3>${w[0]}</h3><div class="meta">${w[1]}<br>把握：${w[2]}</div></div><div><p>${w[3]}</p><ul>${w[4].map(e=>`<li>${e}</li>`).join('')}</ul></div></article>`).join('');
+const S=[
+ ['版本号直接跳到 1.0.10','从实验版 0.0.39 跳到 1.0.10，实验版换成了「正式公开版」，收回是产品决定，不是故障。'],
+ ['凌晨静默自动升级','1.0.11 约 02:30 自动装上，没有提示；DOUYIN_OPEN_CLI_NO_UPDATE_CHECK 也不再生效，确保装过的人都拿到新版。'],
+ ['连字符串都删了','被砍的能力在 1.0.12 二进制里找不到 avatar、comment_list、upload 等字样。要恢复得发新版本，不是开个开关。'],
+ ['接口原本是给豆包的','路径带 doubao/。把这套能力开给 Claude Code、Codex 等外部 Agent，等于把豆包的独家能力分给了别人。推断，把握中低。']
+];
+document.getElementById('sig').innerHTML=S.map(s=>`<div><b>${s[0]}</b><p>${s[1]}</p></div>`).join('');
+
+const P=[
+ ['自己的数据继续扩容：自己作品的评论、播放和完播、粉丝数',70,'video list 返回新字段；帮助树出现只接受自己作品的 comment list'],
+ ['授权拆细：按能力勾选，敏感 scope 单独同意',60,'auth login 出现选择 scope 的参数；auth status 的 scope 数量变化'],
+ ['投稿回来，但先传到草稿箱、在 App 里确认发布',40,'帮助树里只有 video upload 回来，没有 video publish'],
+ ['回评论回来，限自己作品，强制人工确认和限频',35,'comment reply 回到帮助树，带新的必填确认参数'],
+ ['AI 分身回到 CLI',20,'avatar 命令重新出现，先返回 28001056 再转为可用'],
+ ['观看历史、点赞、关注回到 CLI',15,'history、user likes 重新出现，且需要重新扫码授权新 scope'],
+ ['搜索和他人文稿回到免费 CLI',10,'他人文稿从「只能查自己」变回可用，或出现 search 命令'],
+ ['CLI 整体下线',10,'版本接口停更，或 auth login 失败。反证：已发正式 1.0 版本号，安装器有 SHA256 校验和白名单解压，Skill 文档完整']
+];
+document.querySelector('#pred tbody').innerHTML=P.map(p=>`<tr><td data-l="走向">${p[0]}</td><td data-l="可能性"><div class="pb"><div><i style="width:${p[1]}%"></i></div><span>${p[1]}%</span></div></td><td data-l="先兆">${p[2]}</td></tr>`).join('');
+
+const lx=d=>(Math.log(d/0.5)/Math.log(10000/0.5)*100).toFixed(1);
+const TK=[[1,'1 天'],[30,'1 个月'],[365,'1 年'],[3650,'10 年']];
+const PR=[
+ ['抖音 CLI 全能力','2026-12-04 → 12-05',1,'约 1 天','只留你自己的数据',1],
+ ['Facebook 好友数据（Graph API v1.0）','2010-04 → 2015-04',1835,'约 5 年','只留用户本人数据'],
+ ['Instagram Basic Display API','2019 → 2024-12',1900,'约 5 年','只给专业账号走 Graph API'],
+ ['Twitter 免费 API','2006 → 2023-02',6000,'约 16 年','改为付费分级']
+];
+document.getElementById('pre').innerHTML=`<div class="pr" aria-hidden="true"><div></div><div class="trk" style="height:18px">${TK.map(t=>`<span class="tk" style="left:${lx(t[0])}%">${t[1]}</span>`).join('')}</div><div></div><div></div></div>`+
+ PR.map(p=>`<div class="pr"><div><b>${p[0]}</b><br><span class="mut" style="font-size:13px">${p[1]}</span></div><div class="trk"><i class="${p[5]?'me':''}" style="left:${lx(p[2])}%"></i></div><div class="d">${p[3]}</div><div class="out">${p[4]}</div></div>`).join('');
+
+const tp=document.getElementById('tip');
+const place=(x,y)=>{const w=tp.offsetWidth,h=tp.offsetHeight;tp.style.left=Math.max(8,Math.min(x+14,innerWidth-w-8))+'px';tp.style.top=(y+18+h>innerHeight?y-h-12:y+18)+'px'};
+const show=(el,x,y)=>{tp.textContent=el.dataset.t;tp.hidden=false;place(x,y)};
+document.addEventListener('pointerover',e=>{const c=e.target.closest('[data-t]');if(c)show(c,e.clientX,e.clientY);else tp.hidden=true});
+document.addEventListener('pointermove',e=>{if(!tp.hidden)place(e.clientX,e.clientY)});
+document.addEventListener('focusin',e=>{const c=e.target.closest('[data-t]');if(c){const r=c.getBoundingClientRect();show(c,r.left,r.bottom)}});
+document.addEventListener('focusout',()=>{tp.hidden=true});
+addEventListener('scroll',()=>{tp.hidden=true},{passive:true});
+}
+</script>
+</body>
+</html>
