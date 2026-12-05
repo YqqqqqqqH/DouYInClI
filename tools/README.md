@@ -1,14 +1,86 @@
-# dy_digest — 抖音作品 / 收藏 → Markdown 知识库
+# tools
 
-对应 [brainstorm](../docs/brainstorm.md) 里的玩法 A（作品复盘 + 口播稿档案）和 F（收藏清单）。
+两个基于官方 `douyin-open-cli` 的小工具，都只用 Python 3.9+ 标准库。
 
-## 前提
+| 工具 | 用途 | 对应 brainstorm |
+| --- | --- | --- |
+| [dy_probe.py](dy_probe.py) | 能力探针：每天检查哪些能力可用，变化时提醒 | G |
+| [dy_digest.py](dy_digest.py) | 作品 / 收藏 → Markdown 知识库和复盘表 | A、F |
 
-1. 已安装 `douyin-open-cli`（见仓库根目录 README）
-2. 已登录：`douyin-open-cli auth login`
-3. Python 3.9+，不需要第三方依赖
+前提：已安装 `douyin-open-cli` 并扫码登录（见仓库根目录 README）。CLI 不在 PATH 时，两个工具都可以用 `--cli <路径>` 指定。
 
-## 用法
+---
+
+## dy_probe — 能力探针
+
+命令还在，不等于能力能用（12-05 时分身命令都在，调用全部返回 `28001056`）。探针每次运行做四件事：
+
+1. **读帮助树**（不联网）：逐层运行 `--help`，记下当前有哪些命令和参数。恢复的命令、全新的命令都会自动出现
+2. **调用读能力**：每个已知读能力调一次，用最小参数（如 `--count 1`），然后分类
+3. **只查写命令是否存在**：上传、投稿、发评论、回评论、分身创建和设置等**从不调用**
+4. **对比上次**：保存快照，与上次已知状态对比，追加 `CHANGELOG.md`，生成 `latest.md`
+
+```powershell
+python tools/dy_probe.py                       # 默认状态目录 out/probe
+python tools/dy_probe.py --offline             # 只看帮助树和版本，不发任何网络请求
+python tools/dy_probe.py --state-dir probe-log # 换个目录
+```
+
+### 状态含义
+
+| 状态 | 含义 |
+| --- | --- |
+| ✅ 可用 | 调用成功（或接口可用，只是这条作品没有数据） |
+| 🔒 只能查自己 | 如 `video text` 查他人作品报 `28001007 只能查自己的视频` |
+| ⛔ 服务端已下线 | 命令在，服务端返回 `28001056 该能力API已下线` |
+| 🔑 需要重新授权 | 缺新 scope：重新 `auth login` 才能用 |
+| ❓ 参数待确认 | 命令在，但参数和探针预设的不同（例如必填参数改名），看 `latest.md` 里的报错 |
+| 📝 写命令存在 | 写命令出现在帮助里，探针不会调用 |
+| ➖ 命令不存在 | 当前版本没有这条命令 |
+| ⏭ / 🔑 需要登录 / ⚠️ 出错 | 本次没能确认，**不算变化**，报告里附「上次已知」状态 |
+
+### 输出与退出码
+
+- `out/probe/latest.md`：当前能力表和本次变化
+- `out/probe/CHANGELOG.md`：每次有变化就追加一节，是一份能力变化时间线
+- `out/probe/snapshots/*.json`：每次的快照，只含命令、参数、状态和错误码，**不含你的作品、收藏或 token**
+- 退出码：`0` 无变化 · `3` 有变化 · `2` 需要登录 · `127` 找不到 CLI
+
+第一次运行会记录基线。之后一旦有变化，就会出现类似下面的条目：
+
+```text
+- CLI 版本：1.0.12 → 1.1.0
+- 新增 21 条命令，其中不在已知清单里的：`video stats`
+- 他人作品的文稿（`video text`）：🔒 只能查自己 → ✅ 可用
+- 搜索视频（`search video`）：➖ 命令不存在 → ✅ 可用
+- AI 分身人设（`avatar profile get`）：➖ 命令不存在 → ⛔ 服务端已下线
+```
+
+### 每天自动跑
+
+Windows 任务计划（以当前用户身份运行，才能读到 DPAPI 里的登录态）：
+
+```powershell
+schtasks /Create /SC DAILY /ST 09:30 /TN "douyin-cli-probe" /TR "cmd /c cd /d C:\path\to\DouYInClI && python tools\dy_probe.py"
+```
+
+有变化时打开报告：
+
+```powershell
+python tools\dy_probe.py; if ($LASTEXITCODE -eq 3) { Invoke-Item out\probe\latest.md }
+```
+
+macOS / Linux 用 cron：`30 9 * * * cd ~/DouYInClI && python3 tools/dy_probe.py`
+
+每次约 4–17 个请求，间隔 1.5 秒（`--sleep`），一天一次就够。扫码登录约 1 天有效，过期时探针退出码为 `2`，需要重新扫码。
+
+### 想公开分享能力时间线？
+
+把 `--state-dir` 指到仓库里一个**不被忽略**的目录（例如 `probe-log/`）再提交即可，快照里没有个人数据。提交前仍建议看一眼 `latest.md` 的「说明」列，确认错误信息里没有意外内容。
+
+---
+
+## dy_digest — 作品 / 收藏 → Markdown 知识库
 
 ```powershell
 # 我的作品 → 每条一篇笔记（口播稿 + 互动数据），index.md 是复盘总表
@@ -18,15 +90,12 @@ python tools/dy_digest.py mine --limit 30 --out notes/my-works
 python tools/dy_digest.py favorites --limit 30 --out notes/saved
 
 # 第一次可以先只拉原始 JSON，核对字段
-python tools/dy_digest.py mine --limit 10 --raw-only --out out/probe
-
-# CLI 不在 PATH 时手动指定
-python tools/dy_digest.py mine --cli "$env:LOCALAPPDATA\douyin-open-cli\bin\douyin-open-cli.exe"
+python tools/dy_digest.py mine --limit 10 --raw-only --out out/probe-raw
 ```
 
 把 `--out` 指到 Obsidian vault 里的某个文件夹，就能直接在 Obsidian 里浏览和做双链。
 
-## 行为
+### 行为
 
 - 列表按时间游标串行翻页：mine 用**毫秒**，favorites 用**微秒**；游标不再往前推进时停止
 - 笔记文件名的日期：作品用发布日期，收藏用**收藏日期**（`ItemTimeMap`）
@@ -37,11 +106,13 @@ python tools/dy_digest.py mine --cli "$env:LOCALAPPDATA\douyin-open-cli\bin\douy
 - 不先跑 `auth status`：显示过期时业务命令会自动续期，只有真正返回 `AUTH_REQUIRED` 才提示扫码（退出码 2）
 - 调用间隔默认 1 秒（`--sleep`），默认最多 30 条（`--limit`）：个人低频使用
 
-## 已知限制
+### 已知限制
 
 - 响应结构按 [huashu-douyin-kit](https://github.com/alchaincyf/huashu-douyin-kit) 对真实接口的实测编写（`AwemeList` / `Items` / `ItemInfo.BaseInfo` / `StatisticsInfo`），结构变了会退回到按常见键名查找。本仓库作者还没有用真实账号跑过，第一次请先 `--raw-only` 核对
 - 没有播放量和完播率，接口本身不提供
 - 输出目录里是你的个人数据，`.gitignore` 已排除 `out/` 和 `notes/`，不要提交
+
+---
 
 ## 测试
 
@@ -49,4 +120,9 @@ python tools/dy_digest.py mine --cli "$env:LOCALAPPDATA\douyin-open-cli\bin\douy
 python -m unittest discover -s tests -v
 ```
 
-`tests/fake_douyin_cli.py` 模拟能力收回之后的公开版 CLI：真实响应结构、「只能查自己的视频」错误、`AUTH_REQUIRED`。
+[`tests/fake_douyin_cli.py`](../tests/fake_douyin_cli.py) 模拟 CLI，有两套配置：
+
+- `rollback`（默认）：12-05 之后的公开版
+- `restored`：假想的「能力恢复版」，用来验证探针能发现恢复的命令、`28001056`、参数变化和全新命令
+
+假 CLI 一旦收到写命令就会返回错误码 9，测试借此保证工具从不调用写命令。

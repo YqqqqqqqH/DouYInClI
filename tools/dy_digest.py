@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -180,6 +181,14 @@ def default_cli() -> list[str]:
     return ["douyin-open-cli"]
 
 
+@dataclass
+class RawResult:
+    code: int
+    stdout: str
+    stderr: str
+    payload: Any  # parsed stdout JSON, or None
+
+
 class DouyinCli:
     def __init__(self, cli: list[str], sleep: float = 1.0, timeout: float = 120.0):
         self.cli = cli
@@ -187,21 +196,30 @@ class DouyinCli:
         self.timeout = timeout
         self._last_call = 0.0
 
-    def run(self, args: list[str], stdin: str | None = None) -> dict:
-        wait = self.sleep - (time.monotonic() - self._last_call)
-        if wait > 0:
-            time.sleep(wait)
-        self._last_call = time.monotonic()
+    def raw(self, args: list[str], stdin: str | None = None, throttle: bool = True) -> RawResult:
+        """Run the CLI once. Throttled calls are spaced by `sleep` (help/version need no throttle)."""
+        if throttle:
+            wait = self.sleep - (time.monotonic() - self._last_call)
+            if wait > 0:
+                time.sleep(wait)
+            self._last_call = time.monotonic()
         proc = subprocess.run(
             self.cli + args, input=stdin, capture_output=True, text=True,
             encoding="utf-8", errors="replace", timeout=self.timeout,
         )
-        # Business JSON is on stdout; update notices go to stderr and are ignored.
         try:
-            payload = json.loads(proc.stdout)
+            payload = json.loads(proc.stdout) if proc.stdout.strip() else None
         except json.JSONDecodeError:
-            tail = (proc.stderr or proc.stdout).strip()[-500:]
-            raise CliError(f"`{' '.join(args)}` exited {proc.returncode} without JSON: {tail}")
+            payload = None
+        return RawResult(proc.returncode, proc.stdout or "", proc.stderr or "", payload)
+
+    def run(self, args: list[str], stdin: str | None = None) -> dict:
+        r = self.raw(args, stdin)
+        # Business JSON is on stdout; update notices go to stderr and are ignored.
+        payload = r.payload
+        if payload is None:
+            tail = (r.stderr or r.stdout).strip()[-500:]
+            raise CliError(f"`{' '.join(args)}` exited {r.code} without JSON: {tail}")
         if isinstance(payload, dict) and payload.get("ok") is False:
             err = payload.get("error") if isinstance(payload.get("error"), dict) else {}
             data = payload.get("data") if isinstance(payload.get("data"), dict) else {}

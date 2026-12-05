@@ -4,6 +4,7 @@
 
 - [docs/findings.md](docs/findings.md) — 实测拆解：真实命令面、scope、接口、认证与遥测、坑点
 - [docs/brainstorm.md](docs/brainstorm.md) — 开发者玩法 brainstorm，含花叔原帖要点对照，按「现在能做 / 需补位 / 等恢复」分层
+- [tools/dy_probe.py](tools/dy_probe.py) — 能力探针：每天检查 CLI 哪些能力可用，恢复或下线时提醒，并记录变化时间线
 - [tools/dy_digest.py](tools/dy_digest.py) — 原型：把「我的作品 / 我的收藏」变成本地 Markdown 知识库和复盘表
 
 > 一句话结论：CLI 12-04 上线时能力很全（搜索、评论、观看历史、投稿、AI 分身），**12-05 凌晨就收回了大半**。
@@ -68,6 +69,15 @@ douyin-open-cli user favorites --count 10             # 我的收藏（微秒时
 douyin-open-cli video text --video-id <我的作品ID>     # 文稿 high_quality_text，只能查自己的作品
 douyin-open-cli help video text                       # 以本机 help 为准
 ```
+
+## 能力探针：dy_probe
+
+```powershell
+python tools/dy_probe.py              # 检查当前哪些能力可用；退出码 3 表示和上次相比有变化
+python tools/dy_probe.py --offline    # 只看帮助树和版本，不联网
+```
+
+只调用读能力，写命令（投稿、评论、分身设置）只检查是否存在，从不调用。报告在 `out/probe/latest.md`，变化时间线在 `out/probe/CHANGELOG.md`。定时运行方法见 [tools/README.md](tools/README.md#每天自动跑)。
 
 ## 原型：dy_digest
 
