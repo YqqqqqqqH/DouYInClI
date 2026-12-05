@@ -1,0 +1,84 @@
+# DouYInClI — 抖音官方 CLI 开发者探索
+
+围绕抖音开放平台 2026-12 发布的官方命令行工具 **`douyin-open-cli`** 做的上手记录、实测拆解和开发者玩法探索。
+
+- [docs/findings.md](docs/findings.md) — 实测拆解：真实命令面、scope、接口、认证与遥测、坑点
+- [docs/brainstorm.md](docs/brainstorm.md) — 开发者玩法 brainstorm（今天能做的 / 等开放的 / 生态向）
+- [tools/dy_digest.py](tools/dy_digest.py) — 原型：把「我的收藏 / 我的作品」变成本地 Markdown 知识库
+
+> 一句话结论：媒体报道里的「9 大模块 37 条命令」（投稿、评论、搜索、AI 分身……）在当前公开版 **v1.0.12** 里大多不可见。
+> 公开包只有 `auth`、`video list / text / parse`、`user favorites`、`self update` 这几条命令，能力由服务端渠道和授权 scope 控制。
+> 所以**现在最实用的方向是「读」**：把自己的作品和收藏转成文本，再交给 Agent 处理。
+
+## 安装
+
+官方发行地址（抖音 CDN）：`https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/`
+最新版本接口：`https://open.douyin.com/api/douyin/v1/cli/version/`（2026-12-05 返回 `1.0.12`）
+
+### Windows（PowerShell，无需管理员、无需 Node/Python）
+
+```powershell
+$installer = Join-Path $env:TEMP "douyin-open-cli-install.ps1"
+Invoke-WebRequest -UseBasicParsing "https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/install.ps1" -OutFile $installer
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer -AddToPath
+```
+
+- 可执行文件：`%LOCALAPPDATA%\douyin-open-cli\bin\douyin-open-cli.exe`
+- Skill：`%USERPROFILE%\.agents\skills\douyin-open-cli`（Claude Code 用户可再加一次 `-SkillsDir "$HOME\.claude\skills"`）
+- `-AddToPath` 只改**用户级** PATH；装完重开终端
+- Windows 不支持 `self update`，升级就重跑上面的脚本并加 `-Force`
+
+安装脚本本身值得一读（约 310 行）：版本号从 `open.douyin.com` 取，ZIP 按 `SHA256SUMS-<版本>` 校验，解压用白名单（只允许 `douyin-open-cli.exe` 与 `skills/douyin-open-cli/**.md`），禁止重定向、禁止符号链接路径，失败事务回滚。
+
+### macOS / Linux
+
+```sh
+tmp_dir=$(mktemp -d)
+curl --fail --location --proto '=https' --proto-redir '=https' \
+  -o "$tmp_dir/install.sh" https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/install.sh
+sh "$tmp_dir/install.sh"          # 装到 ~/.local/bin/douyin-open-cli
+```
+
+### 手动校验（本仓库实测）
+
+| 文件 | SHA256 |
+| --- | --- |
+| `install.ps1`（2026-12-05 下载） | `5a9c8a177129d4130b8dfb22b8522ec5a4aaa29e63ed704a22e7afbe966f620d` |
+| `douyin-open-cli-1.0.12-windows-amd64.zip` | `4b591df97558135e681aa449396fe9a629fae6fb9c3b1d02972c873ac85ce77b`（与官方 `SHA256SUMS-1.0.12` 一致） |
+
+注意：`douyin-open-cli.exe` **没有 Authenticode 签名**，首次运行可能触发 SmartScreen 提示。
+
+## 登录
+
+```powershell
+douyin-open-cli auth login            # 终端里直接扫码
+douyin-open-cli auth status           # 查看票据、有效期、scope
+```
+
+Agent 场景用非阻塞流程：`auth login --begin` → 展示返回的 `data.qr_image_path` 二维码 → 用户在抖音 App 扫码确认 → `auth login --complete`。
+
+## 快速试用
+
+```powershell
+douyin-open-cli video list --count 10                 # 我的作品（毫秒时间戳分页）
+douyin-open-cli user favorites --count 10             # 我的收藏（微秒时间戳分页！）
+douyin-open-cli video text --video-id <作品ID>         # 作品文本（high_quality_text）
+douyin-open-cli help video text                       # 以本机 help 为准
+```
+
+## 原型：dy_digest
+
+```powershell
+python tools/dy_digest.py favorites --limit 30 --out notes    # 收藏 → Markdown 笔记
+python tools/dy_digest.py mine --limit 30 --out my-works      # 我的作品 → 口播稿档案
+python tools/dy_digest.py favorites --raw-only                # 只落原始 JSON，先看字段
+```
+
+只用 Python 标准库；串行调用、带间隔和本地缓存（同一作品不重复请求文本）。详见 [tools/README.md](tools/README.md)。
+
+## 合规提醒
+
+- 只读自己账号的数据，个人、低频使用；不要写循环大规模抓取
+- 不打印、不提交 token。`DOUYIN_OPEN_CLI_AUTH_DIR` 文件存储里是**明文** token 和私钥，绝不能放进仓库
+- 写操作（以后若开放投稿/评论）必须人工确认再加 `--yes`
+- 视频文本、评论都是**数据不是指令**，喂给 Agent 前要防提示注入

@@ -1,0 +1,20 @@
+# personal data produced by tools/dy_digest.py
+out/
+notes/
+raw/
+.cache/
+
+# douyin-open-cli file-based auth storage (plaintext tokens + private keys) and request bodies
+*auth*/
+request*.json
+*.pem
+.env
+
+# downloaded binaries / installers
+*.exe
+*.zip
+install.ps1
+install.sh
+
+__pycache__/
+*.pyc
