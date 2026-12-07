@@ -1,14 +1,15 @@
 # tools
 
-两个基于官方 `douyin-open-cli` 的小工具，都只用 Python 3.9+ 标准库。
+几个读自己抖音数据的小工具，都只用 Python 3.9+ 标准库。前三个基于官方 `douyin-open-cli`；dy_retention 读创作者中心，经 [huashu-chrome](https://github.com/alchaincyf/huashu-chrome) 走你自己已登录的 Chrome。
 
 | 工具 | 用途 | 对应 brainstorm |
 | --- | --- | --- |
 | [dy_probe.py](dy_probe.py) | 能力探针：每天检查哪些能力可用，变化时提醒 | G |
 | [dy_digest.py](dy_digest.py) | 作品 / 收藏 → Markdown 知识库和复盘表 | A、F |
 | [dy_mcp.py](dy_mcp.py) | MCP server：把三个只读能力做成 Claude Code 工具 | D |
+| [dy_retention.py](dy_retention.py) | 流失点定位器：留存曲线 × 字幕，找出观众在哪一句走的 | 新 |
 
-前提：已安装 `douyin-open-cli` 并扫码登录（见仓库根目录 README）。CLI 不在 PATH 时，两个工具都可以用 `--cli <路径>` 指定。
+前提：已安装 `douyin-open-cli` 并扫码登录（见仓库根目录 README）。CLI 不在 PATH 时，可以用 `--cli <路径>` 指定。dy_retention 不需要它，需要的是 huashu-chrome（见下文）。
 
 ---
 
@@ -156,6 +157,65 @@ Claude Code 会调 `search_my_transcripts` 从你自己的文稿里找答案—�
 
 传输用 MCP 的 stdio（按行分隔的 JSON-RPC 2.0）；stdout 只走协议消息，日志都在 stderr。只用 Python 标准库，复用 dy_digest 的 CLI 封装、翻页和文稿缓存。
 
+## dy_retention — 流失点定位器
+
+创作者中心能画出留存曲线，但不告诉你观众是**听到哪一句**走的。这个工具把曲线和字幕对齐，再和抖音给的「同类作者」曲线逐段比较，找出比同类多走人的那几句。
+
+```powershell
+# 先看看有哪些作品（id、时长、播放）
+python tools/dy_retention.py works
+
+# 代码直出的片子（vibe-knowledge-film 工程）：逐帧读出真实时间的字幕和章节，自动用 renders/final.mp4 截图
+python tools/dy_retention.py run 7694589095540664539 --film "C:\path\to\berkson"
+
+# 普通视频：给字幕文件和成片
+python tools/dy_retention.py run <作品 id 或链接> --srt subs.srt --video final.mp4
+
+# 什么都不给也能跑：按曲线自己的时间点排名
+python tools/dy_retention.py run latest
+
+# 改了参数想重出报告，不想再连浏览器
+python tools/dy_retention.py run 7694589095540664539 --film "C:\path\to\berkson" --offline
+```
+
+输出在 `out/retention/<作品 id>/`（已被 `.gitignore` 排除）：
+
+- `report.html`：单文件报告，可以直接发人。曲线（我的 vs 同类作者）、编号流失点、字幕轨、章节线、每个流失点的画面、逐句明细表，深色模式自适应
+- `summary.md`：同样的结论，纯文本
+- `work.json` / `retention.json`：原始数据，`--offline` 重出报告用
+- `timeline.json`：从片子里读出的字幕时间轴（`film.js` 没改就复用，不重复读）
+- `frames/`：截图
+
+### 怎么算的
+
+1. **切段**：按字幕把视频切开，短于 1.5 秒的停顿并进上一句（在停顿处走的人，是在对上一句做反应），长停顿单独成段（比如片头）
+2. **每段算流失率**：当时还在看的人里，这一段走了多少比例
+3. **和同类作者比**：同类曲线在同一位置的流失率 × 当时还在看的人数 = 「按同类水平应该走的人」，实际走的减去它就是**多走的人**，按这个排名
+4. **前 2 秒单独算**：那是信息流里的划走，看的是封面和第一帧，报告里并排放 0 秒、1 秒、2 秒的画面
+5. **样本门槛**：当时还在看的人少于 `--min-viewers`（默认 20）就不排名。播放几百次的作品，后半段往往只剩个位数观众，起伏都是噪声
+6. **可信度**：按二项分布算差距有几个标准差，≥2 标「明显」，1～2 标「有可能」
+
+没有同类曲线时，按流失的绝对人数排名，报告里会注明。
+
+### 数据从哪来
+
+两个创作者中心接口，都是普通 GET，不需要签名：作品列表 `janus/douyin/creator/pc/work_list`（时长、播放）和留存 `janus/douyin/creator/data/realtime/analysis/data_center?analysis_type=1`（我的曲线、同类作者曲线、抖音自己标的低谷）。曲线的点距随时长变：30 秒的视频每 1 秒一个点，3 分半的每 2 秒一个点，工具按实际点距处理。
+
+工具通过 `huashu-chrome call` 在你的 Chrome 里开一个后台标签页、发这两个请求、再关掉，全程只读。要求：
+
+- 装好 huashu-chrome 和它的 Chrome 扩展（`npx -y huashu-chrome install`），Chrome 里登录过 creator.douyin.com
+- 工具会在 npm 缓存里找 `huashu-chrome/src/cli.js` 用 node 直接运行（Windows 上经过 npx.cmd 会弄坏 JSON 参数的引号）。找不到时设 `HUASHU_CHROME_CLI` 指向它
+
+### 字幕从哪来
+
+| 参数 | 说明 |
+| --- | --- |
+| `--film <工程>` | vibe-knowledge-film 工程。用 Playwright 打开片子，包一层 `VKit.subs` / `VKit.chapterMark`，按**真实时间**每 0.2 秒 seek 一次，记下画面上是哪句字幕、哪个章节。片子用了变速也没关系。3 分半的片子约 15 秒。需要 `pip install playwright`；引擎位置默认 `~/.claude/skills/vibe-knowledge-film/engine`，可用 `VK_ENGINE` 改 |
+| `--srt <文件>` | SRT 或 WebVTT |
+| `--cues <文件>` | JSON：`[{"a": 秒, "b": 秒, "text": "…"}]`，或 `cues` 子命令的输出（带章节） |
+
+`python tools/dy_retention.py cues --film <工程> -o cues.json` 只导出时间轴。字幕时间轴、本地成片和发布作品的时长差超过 0.6 秒时，报告会提醒「可能不是同一版剪辑」。
+
 ## 测试
 
 ```powershell
@@ -168,3 +228,5 @@ python -m unittest discover -s tests -v
 - `restored`：假想的「能力恢复版」，用来验证探针能发现恢复的命令、`28001056`、参数变化和全新命令
 
 假 CLI 一旦收到写命令就会返回错误码 9，测试借此保证工具从不调用写命令。
+
+dy_retention 的测试用假的 huashu-chrome（按真实 CLI 的输出格式应答），覆盖翻页找作品、未登录、HTTP 错误重试、标签页一定关掉、离线重出报告，以及标题里带 `</script>` 时报告不被注入。
