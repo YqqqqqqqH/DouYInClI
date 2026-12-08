@@ -64,6 +64,9 @@ class ParseTest(unittest.TestCase):
     def test_cues_json(self):
         tl = r.load_cues_json([{"start": 2, "end": 3, "zh": "{甲}"}, {"a": 0, "b": 1, "text": "乙"}, {"a": 5, "b": 6}])
         self.assertEqual([c["text"] for c in tl["cues"]], ["乙", "甲"])
+        lemo = r.load_cues_json({"subs": [[0.4, 4.8, "只有 【8.75 毫米】厚。"], [5.2, 11.0, "像一栋楼。"]]})
+        self.assertEqual(lemo["cues"][0], {"a": 0.4, "b": 4.8, "text": "只有 8.75 毫米厚。"})
+        self.assertEqual(len(lemo["cues"]), 2)
 
     def test_curve_sorted_and_similar_optional(self):
         p = payload([0, 2, 4], [1, .5, .25], [1, .8, .6])

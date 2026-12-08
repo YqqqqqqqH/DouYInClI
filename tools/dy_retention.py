@@ -22,7 +22,6 @@ import argparse
 import base64
 import bisect
 import datetime as dt
-import glob
 import html
 import json
 import math
@@ -31,17 +30,14 @@ import re
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable
 
 ROOT = Path(__file__).resolve().parents[1]
-CREATOR = "https://creator.douyin.com"
-HOME = CREATOR + "/creator-micro/home"
-WORK_LIST = (CREATOR + "/janus/douyin/creator/pc/work_list?status=0&count={count}&max_cursor={cursor}"
-             "&scene=star_atlas&device_platform=android&aid=1128")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dy_chrome  # noqa: E402
+from dy_chrome import CREATOR, BrowserError, Chrome, clean_title, work_info  # noqa: E402,F401
 RETENTION = CREATOR + "/janus/douyin/creator/data/realtime/analysis/data_center?user_id=&item_id={item_id}&analysis_type=1"
-TAB_LABEL = "dy_retention"
 
 OPENING = 2.0       # the first seconds are the feed's swipe-away: cover and first frame, not content
 MERGE_GAP = 1.5     # a pause shorter than this belongs to the line before it
@@ -49,165 +45,13 @@ MIN_VIEWERS = 20    # below this many viewers still watching, a segment is not r
 TOP = 5
 
 
-# ---------------------------------------------------------------- browser (huashu-chrome) --
+# ------------------------------------------------------------------ browser (shared) --
 
-class BrowserError(RuntimeError):
-    pass
-
-
-def _version(pkg_json: Path) -> tuple[int, ...]:
-    try:
-        v = json.loads(pkg_json.read_text(encoding="utf-8")).get("version", "0")
-        return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
-    except (OSError, ValueError):
-        return (0,)
-
-
-def find_huashu_cli() -> list[str]:
-    """Command prefix for `huashu-chrome`. Runs src/cli.js with node directly: going through
-    npx.cmd on Windows mangles the JSON argument's quotes."""
-    env = os.environ.get("HUASHU_CHROME_CLI")
-    if env:
-        return ["node", env] if env.endswith(".js") else [env]
-    caches = [Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "npm-cache" / "_npx",
-              Path.home() / ".npm" / "_npx"]
-    found = []
-    for cache in caches:
-        for pkg in glob.glob(str(cache / "*" / "node_modules" / "huashu-chrome" / "package.json")):
-            cli = Path(pkg).parent / "src" / "cli.js"
-            if cli.exists():
-                found.append((_version(Path(pkg)), cli))
-    node = shutil.which("node")
-    if found and node:
-        return [node, str(max(found)[1])]
-    exe = shutil.which("huashu-chrome")
-    if exe:
-        return [exe]
-    raise BrowserError("找不到 huashu-chrome：先运行 `npx -y huashu-chrome install` 并装好 Chrome 扩展，"
-                       "或把 HUASHU_CHROME_CLI 设成 huashu-chrome/src/cli.js 的路径")
-
-
-Runner = Callable[[str, dict], str]
-
-
-class Chrome:
-    """`huashu-chrome call <cmd> <json>`: one command against the user's real Chrome."""
-
-    def __init__(self, cmd: list[str] | None = None, runner: Runner | None = None, timeout: float = 90):
-        self.timeout = timeout
-        if runner is None:
-            self.cmd = cmd or find_huashu_cli()
-            runner = self._run
-        self.call = runner
-
-    def _run(self, cmd: str, params: dict) -> str:
-        try:
-            p = subprocess.run([*self.cmd, "call", cmd, json.dumps(params, ensure_ascii=False)],
-                               capture_output=True, text=True, encoding="utf-8", errors="replace",
-                               timeout=self.timeout)
-        except subprocess.TimeoutExpired as e:
-            raise BrowserError(f"huashu-chrome {cmd} 超时（{self.timeout:g} 秒）") from e
-        if p.returncode != 0:
-            raise BrowserError((p.stderr or p.stdout).strip() or f"huashu-chrome {cmd} exit {p.returncode}")
-        return p.stdout
-
-    def open_tab(self, url: str, label: str = TAB_LABEL) -> int:
-        out = self.call("tabs", {"action": "new", "url": url, "label": label})
-        m = re.search(r"\[(\d+)\]", out)
-        if not m:
-            raise BrowserError(f"没拿到标签页 id：{out.strip()[:200]}")
-        return int(m.group(1))
-
-    def close_tab(self, tab: int) -> None:
-        try:
-            self.call("tabs", {"action": "close", "tabId": tab})
-        except BrowserError:
-            pass
-
-    def get_json(self, url: str, tab: int) -> Any:
-        out = self.call("fetch", {"url": url, "tabId": tab, "maxBody": 20_000_000})
-        status, _, body = out.partition("\n")
-        if not status.strip().isdigit():
-            raise BrowserError(f"fetch 的返回认不出来：{out.strip()[:200]}")
-        if int(status) != 200:
-            raise BrowserError(f"HTTP {status.strip()}：{body.strip()[:200]}")
-        try:
-            return json.loads(body)
-        except json.JSONDecodeError as e:
-            raise BrowserError(f"返回的不是 JSON（没登录，或响应被截断）：{body.strip()[:200]}") from e
-
-
-class Creator:
-    """Read-only calls to creator.douyin.com, in one background tab that is closed afterwards."""
-
-    def __init__(self, chrome: Chrome, retries: int = 1, sleep: Callable[[float], None] = time.sleep):
-        self.chrome, self.retries, self.sleep = chrome, retries, sleep
-        self.tab: int | None = None
-
-    def __enter__(self) -> "Creator":
-        self.tab = self.chrome.open_tab(HOME)
-        return self
-
-    def __exit__(self, *exc) -> None:
-        if self.tab is not None:
-            self.chrome.close_tab(self.tab)
-            self.tab = None
-
-    def get(self, url: str) -> dict:
-        for attempt in range(self.retries + 1):
-            try:
-                d = self.chrome.get_json(url, self.tab)
-                break
-            except BrowserError:
-                if attempt == self.retries:
-                    raise
-                self.sleep(3)
-        code = d.get("status_code") if isinstance(d, dict) else None
-        if code not in (0, None):
-            raise BrowserError(f"创作者中心返回 status_code={code} {d.get('status_msg') or ''}。"
-                               "在 Chrome 里打开 creator.douyin.com 确认已登录后再试")
-        return d
-
-    def works(self, limit: int = 200, page_size: int = 20) -> Iterable[dict]:
-        cursor, n = 0, 0
-        while n < limit:
-            d = self.get(WORK_LIST.format(count=page_size, cursor=cursor))
-            items = d.get("aweme_list") or []
-            for a in items:
-                yield a
-                n += 1
-                if n >= limit:
-                    return
-            if not d.get("has_more") or not items or d.get("max_cursor") in (None, cursor):
-                return
-            cursor = d["max_cursor"]
+class Creator(dy_chrome.Creator):
+    label = "dy_retention"
 
     def retention(self, item_id: str) -> dict:
         return self.get(RETENTION.format(item_id=item_id))
-
-
-def work_info(a: dict) -> dict:
-    st = a.get("statistics") or {}
-    dur = a.get("duration") or (a.get("video") or {}).get("duration") or 0
-    ts = a.get("create_time")
-    created = dt.datetime.fromtimestamp(int(ts)).isoformat(timespec="minutes") if ts else None
-    return {
-        "id": str(a.get("aweme_id") or a.get("item_id") or ""),
-        "title": " ".join((a.get("desc") or a.get("item_title") or "").split()),
-        "created": created,
-        "duration": dur / 1000,
-        "plays": st.get("play_count") or 0,
-        "likes": st.get("digg_count") or 0,
-        "comments": st.get("comment_count") or 0,
-        "shares": st.get("share_count") or 0,
-        "collects": st.get("collect_count") or 0,
-    }
-
-
-def clean_title(title: str) -> str:
-    """Titles end in a run of #hashtags: drop that run, and the "#" of any tag inside the sentence."""
-    head = re.sub(r"(?:\s*#[^\s#]+)+\s*$", "", title or "").replace("#", "")
-    return " ".join(head.split()) or title or ""
 
 
 def item_id_from(arg: str) -> str:
@@ -280,8 +124,8 @@ def load_valleys(payload: dict) -> list[dict]:
 # ---------------------------------------------------------------------- the timeline --
 
 def strip_marks(s: str) -> str:
-    """Drop the film engine's emphasis markup: {gold} and {!red}."""
-    return re.sub(r"\{!?|\}", "", s or "")
+    """Drop the film engines' emphasis markup: {gold} and {!red} (vibe-knowledge-film), 【key】 (lemo)."""
+    return " ".join(re.sub(r"\{!?|\}|【|】", "", s or "").split())
 
 
 _SRT_TIME = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})")
@@ -310,10 +154,13 @@ def parse_srt(text: str) -> list[dict]:
 
 
 def load_cues_json(data: Any) -> dict:
-    """[{a|start, b|end, text|zh}] or {"cues": [...], "chapters": [{t, name}], "end": s}."""
-    raw = data.get("cues", []) if isinstance(data, dict) else data
+    """[{a|start, b|end, text|zh}] or [[a, b, text]], bare or under "cues" / "subs" (a lemo project's
+    subs.json), optionally with "chapters": [{t, name}] and "end"."""
+    raw = (data.get("cues") or data.get("subs") or []) if isinstance(data, dict) else data
     cues = []
     for c in raw:
+        if isinstance(c, (list, tuple)):
+            c = dict(zip(("a", "b", "text"), c))
         a, b = c.get("a", c.get("start")), c.get("b", c.get("end"))
         text = strip_marks(c.get("text") or c.get("zh") or "").strip()
         if a is not None and b is not None and text:
@@ -1089,7 +936,7 @@ def main(argv: list[str] | None = None) -> int:
     src = r.add_mutually_exclusive_group()
     src.add_argument("--film", help="vibe-knowledge-film 工程目录：逐帧读出真实时间的字幕和章节")
     src.add_argument("--srt", help="字幕文件（.srt / .vtt）")
-    src.add_argument("--cues", help="字幕 JSON：[{a, b, text}] 或 cues 子命令的输出")
+    src.add_argument("--cues", help="字幕 JSON：[{a, b, text}]、[[a, b, text]]、lemo 工程的 subs.json，或 cues 子命令的输出")
     r.add_argument("--video", help="本地成片，用来截每个流失点的画面（--film 默认用 renders/final.mp4）")
     r.add_argument("--out", default=str(ROOT / "out" / "retention"), help="输出目录（默认 out/retention/<作品 id>/）")
     r.add_argument("--offline", action="store_true", help="不连浏览器，用上次保存的数据重新出报告")

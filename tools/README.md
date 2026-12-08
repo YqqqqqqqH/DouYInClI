@@ -1,17 +1,66 @@
 # tools
 
-几个读自己抖音数据的小工具，都只用 Python 3.9+ 标准库。前三个基于官方 `douyin-open-cli`；dy_retention 读创作者中心，经 [huashu-chrome](https://github.com/alchaincyf/huashu-chrome) 走你自己已登录的 Chrome。
+几个读自己抖音数据的小工具，都只用 Python 3.9+ 标准库。dy_probe、dy_digest、dy_mcp 基于官方 `douyin-open-cli`；dy_brain 和 dy_retention 经 [huashu-chrome](https://github.com/alchaincyf/huashu-chrome) 走你自己已登录的 Chrome（共用 [dy_chrome.py](dy_chrome.py)）。
 
 | 工具 | 用途 | 对应 brainstorm |
 | --- | --- | --- |
+| [dy_brain.py](dy_brain.py) | **收藏夹第二大脑**：把收藏的视频变成能检索的笔记库（AI 摘要、章节、智能文稿），Claude Code 能直接查 | F 完整版、第 3 节 |
 | [dy_probe.py](dy_probe.py) | 能力探针：每天检查哪些能力可用，变化时提醒 | G |
 | [dy_digest.py](dy_digest.py) | 作品 / 收藏 → Markdown 知识库和复盘表 | A、F |
-| [dy_mcp.py](dy_mcp.py) | MCP server：把三个只读能力做成 Claude Code 工具 | D |
-| [dy_retention.py](dy_retention.py) | 流失点定位器：留存曲线 × 字幕，找出观众在哪一句走的 | 新 |
+| [dy_mcp.py](dy_mcp.py) | MCP server：把我的作品、文稿、收藏和 dy_brain 的笔记库做成 Claude Code 工具 | D |
+| [dy_retention.py](dy_retention.py) | 留存曲线 × 字幕（实验性，见该节的局限） | 新 |
 
-前提：已安装 `douyin-open-cli` 并扫码登录（见仓库根目录 README）。CLI 不在 PATH 时，可以用 `--cli <路径>` 指定。dy_retention 不需要它，需要的是 huashu-chrome（见下文）。
+前提：用官方 CLI 的工具需要已安装 `douyin-open-cli` 并扫码登录（见仓库根目录 README），CLI 不在 PATH 时用 `--cli <路径>` 指定。dy_brain 和 dy_retention 不需要它，需要的是 huashu-chrome（见下文）。
 
 ---
+
+## dy_brain — 收藏夹第二大脑
+
+官方 CLI 12-05 之后最大的损失是**看不到别人视频的内容**：`video text` 只答自己的作品。但网页版的视频详情接口里，抖音自己生成的 **AI 摘要和带时间戳的章节**还在（一分钟以上的视频几乎都有），一部分视频还有整篇的 **AI 智能文稿**。dy_brain 把这些为你收藏过的每条视频拿下来，存成本地笔记库。
+
+```powershell
+python tools/dy_brain.py sync                 # 同步收藏（增量），完了自动生成笔记和 library.html
+python tools/dy_brain.py sync --likes         # 把「喜欢」也收进来
+python tools/dy_brain.py search 找实习         # 在收藏里搜（标题、话题、摘要、章节要点、文稿都搜）
+python tools/dy_brain.py show 7559919022591249722
+python tools/dy_brain.py build                # 不联网，从缓存重新生成笔记和页面
+```
+
+输出在 `out/brain/`（已被 `.gitignore` 排除，`--dir` 或 `DY_BRAIN_DIR` 可改）：
+
+- `library.html`：单文件笔记库。即时全文检索，按文本档位 / 话题 / 作者 / 视频或图文筛选，点开看摘要、章节时间轴、智能文稿，一键跳回原视频
+- `notes/*.md`：每条一篇 Markdown，带 frontmatter，Obsidian 直接打开
+- `items/<id>.json`：每条一份缓存，永久保留；`covers/`：封面缩略图（CDN 链接会过期）
+- 接进 Claude Code：dy_mcp 里的 `search_saved_videos`、`get_saved_video`、`list_saved_videos` 读的就是这份缓存，可以问「我收藏的那个讲找实习的视频，具体是哪几步？」
+
+### 每条能拿到多少内容
+
+| 档位 | 内容 | 我的 68 条收藏（2026-12-08） |
+| --- | --- | --- |
+| 智能文稿 | 抖音 AI 改写的整篇口播要点（Markdown），外加摘要和章节 | 3 |
+| AI 摘要和章节 | 一段摘要 + 带时间戳的章节，部分章节下面还有分点细节 | 28 |
+| 只有标题和简介 | 一分钟及以下的视频和图文都没有 AI 内容 | 37 |
+
+按时长看：一分钟以上的视频 40 条里 31 条有 AI 内容（78%）；一分钟及以下的 19 条和图文 9 条一条都没有。
+
+这些都是抖音的 AI 生成的，**不是逐字稿**；笔记和页面里都会注明，引用前回原视频核对。想要逐字稿只能下载视频再做语音识别，dy_brain 不做这件事。
+
+### 怎么同步
+
+1. 收藏列表：`POST /aweme/v1/web/aweme/listcollection/`（每页 20 条，游标是收藏时间）；`--likes` 再读 `GET /aweme/v1/web/aweme/favorite/`
+2. 每条**新**视频一次详情 `GET /aweme/v1/web/aweme/detail/`：标题、作者、互动、时长、话题、摘要、章节
+3. 详情里 `douyin_pc_video_extra_seo.ai_smartdoc` 非 0 的，再取一次智能文稿 `/aweme/v1/web/solution/anchor/deepcontent/`
+4. `--comments N`：每条再取一页评论，留前 N 条高赞（默认不取）
+
+请求都是从一个 www.douyin.com 后台标签页里发的同源 XHR，用页面自己的签名，工具不计算、不伪造签名。每次最多 `--max-requests`（默认 100）次请求，用完就停，下次接着来；已经缓存的视频不再请求。第一次会把收藏列表翻到底，以后遇到一整页都已同步过就停（`--full` 强制翻到底）。我的 68 条收藏从零同步一共 76 次请求、约 5 分钟（每次请求间隔 1.3 秒）；之后的增量同步，没有新收藏时只要 1 次列表请求。
+
+失效的视频（作者删了或设了私密）记在 `state.json` 的 `missing` 里，不再重试。
+
+**不碰搜索**：搜索接口一个会话搜几次就会弹验证码，dy_brain 从不调用它。遇到验证码或一直拿到空响应时，工具会停下（退出码 2），在 Chrome 里打开抖音手动过一下再跑。
+
+### 前提
+
+和 dy_retention 一样：装好 huashu-chrome 和它的 Chrome 扩展（`npx -y huashu-chrome install`），Chrome 里登录 www.douyin.com。新开的后台标签页要等签名脚本加载好（大约 5～30 秒），工具会自己等。
 
 ## dy_probe — 能力探针
 
@@ -119,9 +168,9 @@ python tools/dy_digest.py mine --limit 10 --raw-only --out out/probe-raw
 
 ## dy_mcp — 把「我的数据」接进 Claude Code
 
-`video list` / `video text` / `user favorites` 这三个**只读、只关于你自己**的能力，包成一个 MCP server，让 Claude Code（或 Codex 等）直接当工具调用。不碰写命令，也没有别人的数据可碰。对应 brainstorm 的 D「给 Agent 装上我的抖音记忆」。
+`video list` / `video text` / `user favorites` 这三个**只读、只关于你自己**的能力，加上 dy_brain 的收藏笔记库，包成一个 MCP server，让 Claude Code（或 Codex 等）直接当工具调用。不碰写命令。对应 brainstorm 的 D「给 Agent 装上我的抖音记忆」。
 
-### 五个工具
+### 八个工具
 
 | 工具 | 作用 |
 | --- | --- |
@@ -130,8 +179,13 @@ python tools/dy_digest.py mine --limit 10 --raw-only --out out/probe-raw
 | `get_my_transcript` | 我某条作品的口播文稿；只能查自己 |
 | `search_my_transcripts` | 在我的文稿 / 标题 / 简介里搜关键词，回答「我哪期讲过 X」 |
 | `refresh_my_library` | 重新拉取作品 + 文稿到本地缓存 |
+| `search_saved_videos` | 在 dy_brain 的收藏缓存里搜（标题、话题、作者、AI 摘要、章节要点、智能文稿），回答「我收藏的那个讲 X 的视频」 |
+| `get_saved_video` | 一条收藏的完整笔记：摘要、带时间戳的章节和要点、智能文稿；id 或抖音链接都行 |
+| `list_saved_videos` | 按收藏时间倒序列出收藏，可按话题、作者、文本档位筛选 |
 
 `search_my_transcripts` 第一次会把文稿同步进缓存（`out/mcp/library.json`，已被 `.gitignore` 排除），之后只读缓存，很快。文稿按作品 ID 永久缓存，和 dy_digest 一样同一条不重复请求。
+
+后三个只读 dy_brain 的本地缓存（`out/brain/`），不联网、不调 CLI、不开浏览器；数据截至上次 `python tools/dy_brain.py sync`，每次结果里都带 `cache.last_sync`。缓存是空的时候会提示先同步。
 
 ### 接进 Claude Code
 
@@ -149,17 +203,24 @@ claude mcp add douyin-mine -- python tools/dy_mcp.py
 
 Claude Code 会调 `search_my_transcripts` 从你自己的文稿里找答案——不抓网页、不碰 scope，因为用的是你自己的数据，官方恢复与否都不影响。
 
+> 我收藏的那个讲找实习的视频，具体是哪几步？
+
+Claude Code 会先 `search_saved_videos` 找到那条，再 `get_saved_video` 读摘要和章节。
+
 ### 环境变量 / 参数
 
 - `DY_MCP_STATE`（或 `--state-dir`）：缓存目录，默认 `out/mcp`
 - `DY_MCP_SLEEP`（或 `--sleep`）：两次 CLI 调用的最小间隔，默认 0.5 秒
 - `--cli`：CLI 命令，默认自动查找 `douyin-open-cli`
+- `DY_BRAIN_DIR`（或 `--brain-dir`）：dy_brain 的缓存目录，默认 `out/brain`
 
 传输用 MCP 的 stdio（按行分隔的 JSON-RPC 2.0）；stdout 只走协议消息，日志都在 stderr。只用 Python 标准库，复用 dy_digest 的 CLI 封装、翻页和文稿缓存。
 
-## dy_retention — 流失点定位器
+## dy_retention — 流失点定位器（实验性）
 
 创作者中心能画出留存曲线，但不告诉你观众是**听到哪一句**走的。这个工具把曲线和字幕对齐，再和抖音给的「同类作者」曲线逐段比较，找出比同类多走人的那几句。
+
+> **局限**：留存曲线按**播放次数**统计，不是按人。同一个人重播、看第二遍时提前划走、拖进度条看细节再离开，都会被算成「在这里流失」。播放只有几百次的作品，这些行为足以左右曲线，排出来的「流失点」不一定是内容的问题。报告里的人数单位应读作「次播放」。
 
 ```powershell
 # 先看看有哪些作品（id、时长、播放）
@@ -230,3 +291,5 @@ python -m unittest discover -s tests -v
 假 CLI 一旦收到写命令就会返回错误码 9，测试借此保证工具从不调用写命令。
 
 dy_retention 的测试用假的 huashu-chrome（按真实 CLI 的输出格式应答），覆盖翻页找作品、未登录、HTTP 错误重试、标签页一定关掉、离线重出报告，以及标题里带 `</script>` 时报告不被注入。
+
+dy_chrome 的测试覆盖页面签名没加载好时的退避重试、撞验证码立即停、只允许相对路径、eval 结果被截断时报错。dy_brain 的测试用假页面应答列表、详情、智能文稿和评论，覆盖两种章节格式、搜索排序和中文模糊匹配、请求预算用完后下次接着同步、列表没翻完时从上次停下的地方继续、失效视频、收藏和喜欢合并来源、封面下载失败不影响同步。

@@ -6,6 +6,7 @@
 - [docs/brainstorm.md](docs/brainstorm.md) — 开发者玩法 brainstorm，含花叔原帖要点对照，按「现在能做 / 需补位 / 等恢复」分层
 - [tools/dy_probe.py](tools/dy_probe.py) — 能力探针：每天检查 CLI 哪些能力可用，恢复或下线时提醒，并记录变化时间线
 - [tools/dy_digest.py](tools/dy_digest.py) — 原型：把「我的作品 / 我的收藏」变成本地 Markdown 知识库和复盘表
+- [tools/dy_brain.py](tools/dy_brain.py) — **收藏夹第二大脑**：经 huashu-chrome 把收藏的视频变成能检索的笔记库（AI 摘要、章节、智能文稿），Claude Code 能直接查
 
 > 一句话结论：CLI 12-04 上线时能力很全（搜索、评论、观看历史、投稿、AI 分身），**12-05 凌晨就收回了大半**。
 > 当前公开版 **v1.0.12** 只剩 `auth`、`video list / text / parse`、`user favorites`、`self update`，而且 `video text` 只能查**自己**的作品。
@@ -97,9 +98,20 @@ python tools/dy_digest.py mine --raw-only                           # 只落原�
 claude mcp add douyin-mine -- python tools/dy_mcp.py   # 或直接用仓库自带的 .mcp.json
 ```
 
-接进去后可以在 Claude Code 里问「我讲 X 那期最后推荐了什么」，它会调 `search_my_transcripts` 从你自己的文稿里找答案。五个工具、注册方法、缓存与参数见 [tools/README.md](tools/README.md#dy_mcp--把我的数据接进-claude-code)。
+接进去后可以在 Claude Code 里问「我讲 X 那期最后推荐了什么」，它会调 `search_my_transcripts` 从你自己的文稿里找答案。八个工具、注册方法、缓存与参数见 [tools/README.md](tools/README.md#dy_mcp--把我的数据接进-claude-code)。
 
 > 被官方收回的能力（搜索、他人文稿、评论、历史、投稿、AI 分身）**无法**靠逆向官方 CLI 恢复：授权只剩 3 个 scope 且不再发放，接口服务端返回 `28001056 已下线`。能把数据还给你的只有「你自己的那部分」——dy_mcp 做的就是把这部分用好。
+
+## 收藏夹第二大脑：dy_brain
+
+官方 CLI 收回的能力里，支撑玩法最多的是「看懂别人的视频」。网页版的视频详情里，抖音自己生成的 **AI 摘要和带时间戳的章节**还在。dy_brain 经 [huashu-chrome](https://github.com/alchaincyf/huashu-chrome) 在你已登录的 Chrome 里，为你收藏过的每条视频取一次详情，存成本地笔记库：
+
+```powershell
+python tools/dy_brain.py sync            # 增量同步收藏，生成 out/brain/library.html 和 notes/*.md
+python tools/dy_brain.py search 找实习    # 搜标题、话题、摘要、章节要点、智能文稿
+```
+
+接进 Claude Code 后（同一个 `douyin-mine` server），可以直接问「我收藏的那个讲找实习的视频，具体是哪几步？」。只读、每条只请求一次、不搜索、不下载视频。摘要和章节是抖音的 AI 生成的，不是逐字稿；一分钟以上的视频约八成有，一分钟及以下的视频和图文只有标题和简介。为什么选这个方向、实测数据见 [docs/plan-huashu-product.md](docs/plan-huashu-product.md)，用法见 [tools/README.md](tools/README.md#dy_brain--收藏夹第二大脑)。
 
 ## 合规提醒
 
